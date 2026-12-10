@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { type Choice, type Field, request, type Row } from './api';
+import { locale, t } from './i18n';
 
 /** How a stored value reads in the table and on the detail page. */
 export function Value({ field, row }: { field: Field; row: Row }) {
@@ -9,11 +10,11 @@ export function Value({ field, row }: { field: Field; row: Row }) {
   }
   switch (field.kind) {
     case 'number':
-      return <span className="tabular-nums">{Number(value).toLocaleString('vi-VN')}</span>;
+      return <span className="tabular-nums">{Number(value).toLocaleString(locale())}</span>;
     case 'boolean':
-      return <>{value ? 'Có' : 'Không'}</>;
+      return <>{t(value ? 'values.true_label' : 'values.false_label')}</>;
     case 'datetime':
-      return <>{new Date(String(value)).toLocaleString('vi-VN')}</>;
+      return <>{new Date(String(value)).toLocaleString(locale())}</>;
     case 'select':
       return (
         <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-700">
@@ -59,7 +60,7 @@ function BelongsTo({ field, value, onChange, choicesUrl, onError }: InputProps) 
       value={current}
       onChange={(e) => onChange(e.target.value)}
     >
-      <option value="">Chọn…</option>
+      <option value="">{t('form.choose')}</option>
       {/* Keep the saved value selectable even if it isn't in the list. */}
       {current && !choices?.some((c) => String(c.id) === current) && (
         <option value={current}>#{current}</option>
@@ -94,7 +95,7 @@ export function Input(props: InputProps) {
     case 'select':
       return (
         <select {...common} value={text} onChange={(e) => onChange(e.target.value)}>
-          <option value="">Chọn…</option>
+          <option value="">{t('form.choose')}</option>
           {field.options.map((o) => (
             <option key={o.value} value={o.value}>{o.label}</option>
           ))}

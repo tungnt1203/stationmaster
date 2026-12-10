@@ -2,7 +2,7 @@ use std::{collections::HashMap, sync::Arc};
 
 use axum::{
     extract::{FromRef, FromRequestParts, Path, Query as Params, State},
-    http::{header, request::Parts, StatusCode, Uri},
+    http::{header, request::Parts, HeaderMap, StatusCode, Uri},
     response::{IntoResponse, Response},
     routing::get,
     Json, Router,
@@ -12,7 +12,11 @@ use loco_rs::{app::AppContext, controller::extractor::auth::JWT};
 use sea_orm::DbErr;
 use serde_json::{json, Map, Value};
 
-use crate::{repo::Query, Resource, Station};
+use crate::{
+    i18n::{self, Messages},
+    repo::Query,
+    Resource, Station,
+};
 
 /// The built interface (`cd ui && npm run build`).
 static UI: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/ui/dist");
@@ -32,8 +36,49 @@ impl FromRef<StationState> for AppContext {
     }
 }
 
-/// Proof that the request comes from a signed-in user the app allows in.
-struct Admin;
+/// The language of one request.
+struct Lang {
+    code: String,
+    messages: Arc<Messages>,
+}
+
+impl Lang {
+    fn of(state: &StationState, headers: &HeaderMap) -> Self {
+        let text = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
+        let code = i18n::pick(
+            &state.station.locales,
+            text("x-locale"),
+            text("accept-language"),
+        );
+        Self {
+            code: code.to_string(),
+            messages: state.station.translations[code].clone(),
+        }
+    }
+
+    fn t(&self, key: &str, values: &[(&str, &str)]) -> String {
+        self.messages.t(key, values)
+    }
+
+    fn error(&self, status: StatusCode, key: &str) -> Response {
+        error(status, &self.t(key, &[]))
+    }
+
+    fn database_error(&self, err: &DbErr) -> Response {
+        // Logged under `loco_rs` because Loco's default filter hides other
+        // crates.
+        tracing::error!(target: "loco_rs::stationmaster", error = %err, "admin panel database error");
+        self.error(StatusCode::INTERNAL_SERVER_ERROR, "errors.database")
+    }
+
+    fn not_found(&self) -> Response {
+        self.error(StatusCode::NOT_FOUND, "errors.not_found")
+    }
+}
+
+/// Proof that the request comes from a signed-in user the app allows in,
+/// carrying the language to answer in.
+struct Admin(Lang);
 
 impl FromRequestParts<StationState> for Admin {
     type Rejection = Response;
@@ -42,16 +87,14 @@ impl FromRequestParts<StationState> for Admin {
         parts: &mut Parts,
         state: &StationState,
     ) -> Result<Self, Self::Rejection> {
+        let lang = Lang::of(state, &parts.headers);
         let jwt = JWT::from_request_parts(parts, state)
             .await
-            .map_err(|_| error(StatusCode::UNAUTHORIZED, "Bạn chưa đăng nhập"))?;
+            .map_err(|_| lang.error(StatusCode::UNAUTHORIZED, "errors.unauthorized"))?;
         if (state.station.authorize)(state.ctx.clone(), jwt.claims.pid).await {
-            Ok(Self)
+            Ok(Self(lang))
         } else {
-            Err(error(
-                StatusCode::FORBIDDEN,
-                "Tài khoản này không có quyền quản trị",
-            ))
+            Err(lang.error(StatusCode::FORBIDDEN, "errors.forbidden"))
         }
     }
 }
@@ -59,6 +102,7 @@ impl FromRequestParts<StationState> for Admin {
 pub(crate) fn router(state: StationState) -> Router {
     let api = Router::new()
         .route("/meta", get(meta))
+        .route("/locale", get(locale))
         .route("/resources/{name}", get(list).post(create))
         .route("/resources/{name}/options/{field}", get(options))
         .route(
@@ -77,23 +121,17 @@ fn error(status: StatusCode, message: &str) -> Response {
     (status, Json(json!({ "message": message }))).into_response()
 }
 
-fn database_error(err: &DbErr) -> Response {
-    // Logged under `loco_rs` because Loco's default filter hides other crates.
-    tracing::error!(target: "loco_rs::stationmaster", error = %err, "admin panel database error");
-    error(StatusCode::INTERNAL_SERVER_ERROR, "Lỗi cơ sở dữ liệu")
-}
-
-fn not_found() -> Response {
-    error(StatusCode::NOT_FOUND, "Không tìm thấy")
-}
-
-fn resource<'a>(state: &'a StationState, name: &str) -> Result<&'a Resource, Response> {
+fn resource<'a>(
+    state: &'a StationState,
+    lang: &Lang,
+    name: &str,
+) -> Result<&'a Resource, Response> {
     state
         .station
         .resources
         .iter()
         .find(|r| r.name == name)
-        .ok_or_else(not_found)
+        .ok_or_else(|| lang.not_found())
 }
 
 /// Most choices a `belongs_to` dropdown offers.
@@ -101,21 +139,21 @@ const MAX_CHOICES: u64 = 500;
 
 /// The `{id, label}` choices a `belongs_to` field can point to.
 async fn options(
-    _: Admin,
+    Admin(lang): Admin,
     State(state): State<StationState>,
     Path((name, field)): Path<(String, String)>,
 ) -> Result<Response, Response> {
-    let target = resource(&state, &name)?
+    let target = resource(&state, &lang, &name)?
         .fields
         .iter()
         .find(|f| f.key == field)
         .and_then(|f| f.target.as_ref())
-        .ok_or_else(not_found)?;
-    let rows = resource(&state, &target.resource)?
+        .ok_or_else(|| lang.not_found())?;
+    let rows = resource(&state, &lang, &target.resource)?
         .repo
         .pick(&state.ctx.db, None, MAX_CHOICES)
         .await
-        .map_err(|e| database_error(&e))?;
+        .map_err(|e| lang.database_error(&e))?;
     let choices: Vec<_> = rows
         .iter()
         .map(|row| json!({ "id": row["id"], "label": row[&target.display] }))
@@ -126,6 +164,7 @@ async fn options(
 /// Give each row a `_labels` object naming what its foreign keys point to.
 async fn add_labels(
     state: &StationState,
+    lang: &Lang,
     owner: &Resource,
     rows: &mut [Value],
 ) -> Result<(), Response> {
@@ -137,11 +176,11 @@ async fn add_labels(
         if ids.is_empty() {
             continue;
         }
-        let found = resource(state, &target.resource)?
+        let found = resource(state, lang, &target.resource)?
             .repo
             .pick(&state.ctx.db, Some(ids), MAX_CHOICES)
             .await
-            .map_err(|e| database_error(&e))?;
+            .map_err(|e| lang.database_error(&e))?;
         for row in rows.iter_mut() {
             let Some(id) = row[&field.key].as_i64() else {
                 continue;
@@ -157,6 +196,7 @@ async fn add_labels(
 /// Reject foreign keys that point at nothing.
 async fn check_references(
     state: &StationState,
+    lang: &Lang,
     owner: &Resource,
     input: &Map<String, Value>,
 ) -> Result<(), Response> {
@@ -167,16 +207,15 @@ async fn check_references(
         else {
             continue;
         };
-        let found = resource(state, &target.resource)?
+        let found = resource(state, lang, &target.resource)?
             .repo
             .find(&state.ctx.db, id)
             .await
-            .map_err(|e| database_error(&e))?;
+            .map_err(|e| lang.database_error(&e))?;
         if found.is_none() {
-            errors.insert(
-                field.key.clone(),
-                format!("{} không tồn tại", field.label).into(),
-            );
+            let label = lang.messages.field_label(owner, field);
+            let message = lang.t("errors.missing_reference", &[("field", &label)]);
+            errors.insert(field.key.clone(), message.into());
         }
     }
     if errors.is_empty() {
@@ -186,23 +225,47 @@ async fn check_references(
     }
 }
 
-async fn meta(_: Admin, State(state): State<StationState>) -> Response {
+/// The panel's text. Public: the sign-in page needs it.
+async fn locale(State(state): State<StationState>, headers: HeaderMap) -> Response {
+    let lang = Lang::of(&state, &headers);
+    let offered: Vec<_> = state
+        .station
+        .locales
+        .iter()
+        .map(|code| {
+            let name = state.station.translations[code].t("language.name", &[]);
+            json!({ "code": code, "name": name })
+        })
+        .collect();
+    Json(json!({
+        "title": state.station.title,
+        "locale": lang.code,
+        "locales": offered,
+        "messages": lang.messages.0,
+    }))
+    .into_response()
+}
+
+async fn meta(Admin(lang): Admin, State(state): State<StationState>) -> Response {
     let resources: Vec<_> = state
         .station
         .resources
         .iter()
-        .map(|r| json!({ "name": r.name, "label": r.label, "fields": r.fields }))
+        .map(|r| {
+            let fields: Vec<_> = r.fields.iter().map(|f| lang.messages.field(r, f)).collect();
+            json!({ "name": r.name, "label": lang.messages.resource_label(r), "fields": fields })
+        })
         .collect();
     Json(json!({ "title": state.station.title, "resources": resources })).into_response()
 }
 
 async fn list(
-    _: Admin,
+    Admin(lang): Admin,
     State(state): State<StationState>,
     Path(name): Path<String>,
     Params(params): Params<HashMap<String, String>>,
 ) -> Result<Response, Response> {
-    let resource = resource(&state, &name)?;
+    let resource = resource(&state, &lang, &name)?;
     let page = params
         .get("page")
         .and_then(|p| p.parse().ok())
@@ -240,8 +303,8 @@ async fn list(
         .repo
         .list(&state.ctx.db, query)
         .await
-        .map_err(|e| database_error(&e))?;
-    add_labels(&state, resource, &mut rows).await?;
+        .map_err(|e| lang.database_error(&e))?;
+    add_labels(&state, &lang, resource, &mut rows).await?;
     Ok(Json(json!({
         "rows": rows,
         "total": total,
@@ -252,18 +315,18 @@ async fn list(
 }
 
 async fn show(
-    _: Admin,
+    Admin(lang): Admin,
     State(state): State<StationState>,
     Path((name, id)): Path<(String, i64)>,
 ) -> Result<Response, Response> {
-    let resource = resource(&state, &name)?;
+    let resource = resource(&state, &lang, &name)?;
     let mut row = resource
         .repo
         .find(&state.ctx.db, id)
         .await
-        .map_err(|e| database_error(&e))?
-        .ok_or_else(not_found)?;
-    add_labels(&state, resource, std::slice::from_mut(&mut row)).await?;
+        .map_err(|e| lang.database_error(&e))?
+        .ok_or_else(|| lang.not_found())?;
+    add_labels(&state, &lang, resource, std::slice::from_mut(&mut row)).await?;
     Ok(Json(row).into_response())
 }
 
@@ -281,46 +344,46 @@ fn invalid(errors: Map<String, Value>) -> Response {
 }
 
 async fn create(
-    _: Admin,
+    Admin(lang): Admin,
     State(state): State<StationState>,
     Path(name): Path<String>,
     Json(input): Json<Map<String, Value>>,
 ) -> Result<Response, Response> {
-    let resource = resource(&state, &name)?;
-    let input = resource.validate(&input).map_err(invalid)?;
-    check_references(&state, resource, &input).await?;
+    let resource = resource(&state, &lang, &name)?;
+    let input = resource.validate(&input, &lang.messages).map_err(invalid)?;
+    check_references(&state, &lang, resource, &input).await?;
     let row = resource
         .repo
         .create(&state.ctx.db, input)
         .await
-        .map_err(|e| database_error(&e))?;
+        .map_err(|e| lang.database_error(&e))?;
     Ok((StatusCode::CREATED, Json(row)).into_response())
 }
 
 async fn update(
-    _: Admin,
+    Admin(lang): Admin,
     State(state): State<StationState>,
     Path((name, id)): Path<(String, i64)>,
     Json(input): Json<Map<String, Value>>,
 ) -> Result<Response, Response> {
-    let resource = resource(&state, &name)?;
-    let input = resource.validate(&input).map_err(invalid)?;
-    check_references(&state, resource, &input).await?;
+    let resource = resource(&state, &lang, &name)?;
+    let input = resource.validate(&input, &lang.messages).map_err(invalid)?;
+    check_references(&state, &lang, resource, &input).await?;
     resource
         .repo
         .update(&state.ctx.db, id, input)
         .await
-        .map_err(|e| database_error(&e))?
+        .map_err(|e| lang.database_error(&e))?
         .map(|row| Json(row).into_response())
-        .ok_or_else(not_found)
+        .ok_or_else(|| lang.not_found())
 }
 
 async fn remove(
-    _: Admin,
+    Admin(lang): Admin,
     State(state): State<StationState>,
     Path((name, id)): Path<(String, i64)>,
 ) -> Result<Response, Response> {
-    let target = resource(&state, &name)?;
+    let target = resource(&state, &lang, &name)?;
 
     // Refuse to leave other rows pointing at nothing.
     for other in &state.station.resources {
@@ -330,11 +393,12 @@ async fn remove(
                     .repo
                     .count_where(&state.ctx.db, &field.key, id)
                     .await
-                    .map_err(|e| database_error(&e))?;
+                    .map_err(|e| lang.database_error(&e))?;
                 if used > 0 {
-                    let message = format!(
-                        "Không thể xoá: đang được dùng bởi {used} mục trong \"{}\"",
-                        other.label
+                    let label = lang.messages.resource_label(other);
+                    let message = lang.t(
+                        "errors.in_use",
+                        &[("count", &used.to_string()), ("resource", &label)],
                     );
                     return Err(error(StatusCode::CONFLICT, &message));
                 }
@@ -346,22 +410,22 @@ async fn remove(
         .repo
         .delete(&state.ctx.db, id)
         .await
-        .map_err(|e| database_error(&e))?;
+        .map_err(|e| lang.database_error(&e))?;
     if deleted {
         Ok(StatusCode::NO_CONTENT.into_response())
     } else {
-        Err(not_found())
+        Err(lang.not_found())
     }
 }
 
-async fn ui(uri: Uri) -> Response {
+async fn ui(State(state): State<StationState>, headers: HeaderMap, uri: Uri) -> Response {
     let path = uri
         .path()
         .trim_start_matches("/admin")
         .trim_start_matches('/');
     let path = if path.is_empty() { "index.html" } else { path };
     let Some(file) = UI.get_file(path) else {
-        return not_found();
+        return Lang::of(&state, &headers).not_found();
     };
     let content_type = match path.rsplit('.').next() {
         Some("html") => "text/html; charset=utf-8",

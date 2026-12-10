@@ -21,10 +21,11 @@
 
 mod field;
 mod http;
+mod i18n;
 mod repo;
 mod resource;
 
-use std::{future::Future, pin::Pin, sync::Arc};
+use std::{collections::HashMap, future::Future, path::Path, pin::Pin, sync::Arc};
 
 use loco_rs::{app::AppContext, Error, Result};
 
@@ -36,6 +37,9 @@ type Authorize =
 
 pub struct Station {
     title: String,
+    /// Offered languages; the first is the default.
+    locales: Vec<String>,
+    translations: HashMap<String, Arc<i18n::Messages>>,
     resources: Vec<Resource>,
     authorize: Authorize,
 }
@@ -44,9 +48,34 @@ impl Station {
     pub fn new(title: &str) -> Self {
         Self {
             title: title.to_string(),
+            locales: vec!["en".to_string()],
+            translations: HashMap::new(),
             resources: Vec::new(),
             authorize: Box::new(|_, _| Box::pin(async { false })),
         }
+    }
+
+    /// Show the panel in one language: `en` (default) or `vi`.
+    #[must_use]
+    pub fn locale(self, locale: &str) -> Self {
+        self.locales(&[locale])
+    }
+
+    /// Offer several languages; the first is the default.
+    ///
+    /// Each request uses the language chosen with the switcher or `?locale=`,
+    /// else the browser's `Accept-Language`, else the default.
+    ///
+    /// `config/locales/{locale}.yml` in your app overrides messages, adds a
+    /// language, and translates resource and field labels.
+    ///
+    /// An empty list keeps the current setting.
+    #[must_use]
+    pub fn locales(mut self, locales: &[&str]) -> Self {
+        if !locales.is_empty() {
+            self.locales = locales.iter().map(ToString::to_string).collect();
+        }
+        self
     }
 
     #[must_use]
@@ -70,7 +99,7 @@ impl Station {
     ///
     /// Fails if a field names a column its table doesn't have, or a
     /// `belongs_to` field names a resource that isn't registered.
-    pub fn mount(self, router: axum::Router, ctx: &AppContext) -> Result<axum::Router> {
+    pub fn mount(mut self, router: axum::Router, ctx: &AppContext) -> Result<axum::Router> {
         for resource in &self.resources {
             let columns = std::iter::once("id").chain(resource.fields.iter().map(|f| &*f.key));
             for column in columns {
@@ -92,6 +121,10 @@ impl Station {
                     )));
                 }
             }
+        }
+        for locale in &self.locales {
+            let messages = i18n::Messages::load(locale, Path::new("config/locales"))?;
+            self.translations.insert(locale.clone(), Arc::new(messages));
         }
         let state = http::StationState {
             ctx: ctx.clone(),

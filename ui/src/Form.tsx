@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { ApiError, endpoint, request, type Resource, type Row } from './api';
 import { Input } from './fields';
+import { t } from './i18n';
 
 type Props = { resource: Resource; id?: string; onError: (e: unknown) => void };
 
@@ -34,7 +35,9 @@ export default function Form({ resource, id, onError }: Props) {
   return (
     <>
       <h1 className="mb-4 text-2xl font-semibold">
-        {id ? `Sửa ${resource.label} #${id}` : `Thêm ${resource.label}`}
+        {id
+          ? t('form.edit_title', { resource: resource.label, id })
+          : t('form.new_title', { resource: resource.label })}
       </h1>
       {values && (
         <form onSubmit={submit} noValidate className="card">
@@ -59,8 +62,8 @@ export default function Form({ resource, id, onError }: Props) {
             ))}
           </div>
           <div className="flex justify-end gap-2 border-t border-slate-200 bg-slate-50 px-6 py-3">
-            <a href={back} className="btn">Huỷ</a>
-            <button type="submit" className="btn-primary" disabled={saving}>Lưu</button>
+            <a href={back} className="btn">{t('actions.cancel')}</a>
+            <button type="submit" className="btn-primary" disabled={saving}>{t('actions.save')}</button>
           </div>
         </form>
       )}

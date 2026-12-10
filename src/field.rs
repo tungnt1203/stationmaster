@@ -141,7 +141,12 @@ impl Field {
     }
 
     /// Check a submitted value and convert it to what the column expects.
-    pub(crate) fn coerce(&self, value: Option<&Value>, nullable: bool) -> Result<Value, String> {
+    /// On failure, returns the message key.
+    pub(crate) fn coerce(
+        &self,
+        value: Option<&Value>,
+        nullable: bool,
+    ) -> Result<Value, &'static str> {
         let blank = match value {
             None | Some(Value::Null) => true,
             Some(Value::String(s)) => s.trim().is_empty(),
@@ -152,7 +157,7 @@ impl Field {
             return match (self.required, nullable) {
                 (false, true) => Ok(Value::Null),
                 (false, false) if text => Ok(Value::String(String::new())),
-                _ => Err(format!("{} không được để trống", self.label)),
+                _ => Err("errors.required"),
             };
         }
         let value = value.expect("not blank");
@@ -182,6 +187,6 @@ impl Field {
                 .filter(|v| self.options.iter().any(|o| o.value == *v))
                 .map(Value::from),
         };
-        converted.ok_or_else(|| format!("{} không hợp lệ", self.label))
+        converted.ok_or("errors.invalid")
     }
 }

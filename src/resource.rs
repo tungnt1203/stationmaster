@@ -5,6 +5,7 @@ use serde::{de::DeserializeOwned, Serialize};
 use serde_json::{Map, Value};
 
 use crate::{
+    i18n::Messages,
     repo::{Repo, SeaRepo},
     Field,
 };
@@ -55,6 +56,7 @@ impl Resource {
     pub(crate) fn validate(
         &self,
         input: &Map<String, Value>,
+        messages: &Messages,
     ) -> Result<Map<String, Value>, Map<String, Value>> {
         let mut clean = Map::new();
         let mut errors = Map::new();
@@ -64,7 +66,9 @@ impl Resource {
                 Ok(value) => {
                     clean.insert(field.key.clone(), value);
                 }
-                Err(message) => {
+                Err(key) => {
+                    let label = messages.field_label(self, field);
+                    let message = messages.t(key, &[("field", &label)]);
                     errors.insert(field.key.clone(), message.into());
                 }
             }

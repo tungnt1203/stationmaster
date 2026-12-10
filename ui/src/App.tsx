@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { ApiError, type Meta, request, session } from './api';
 import Form from './Form';
+import LocaleSwitcher from './LocaleSwitcher';
+import { type Locale, setLocale, t } from './i18n';
 import List from './List';
 import Login from './Login';
 import Show from './Show';
@@ -14,6 +16,16 @@ export default function App() {
   const [meta, setMeta] = useState<Meta>();
   const [path, setPath] = useState(readHash);
   const [error, setError] = useState('');
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    request<Locale>('/admin/api/locale')
+      .then((next) => {
+        setLocale(next);
+        setReady(true);
+      })
+      .catch((e) => setError(e.message));
+  }, []);
 
   useEffect(() => {
     const onChange = () => {
@@ -32,7 +44,7 @@ export default function App() {
   };
 
   const onError = (e: unknown) => {
-    if (e instanceof ApiError && e.status === 401) logout('Phiên đăng nhập đã hết hạn');
+    if (e instanceof ApiError && e.status === 401) logout(t('login.expired'));
     else if (e instanceof ApiError && e.status === 403) logout(e.message);
     else setError((e as Error).message);
   };
@@ -40,21 +52,19 @@ export default function App() {
   useEffect(() => {
     if (!loggedIn) return;
     request<Meta>('/admin/api/meta')
-      .then((m) => {
-        document.title = m.title;
-        setMeta(m);
-      })
+      .then(setMeta)
       .catch(onError);
   }, [loggedIn]);
 
+  if (!ready) return <p className="p-6 text-slate-500">{error}</p>;
   if (!loggedIn) return <Login notice={notice} onLogin={() => setLoggedIn(true)} />;
-  if (!meta) return <p className="p-6 text-slate-500">{error || 'Đang tải…'}</p>;
+  if (!meta) return <p className="p-6 text-slate-500">{error || t('app.loading')}</p>;
 
   const [name, second, third] = path;
   const resource = meta.resources.find((r) => r.name === name) ?? meta.resources[0];
 
   const page = () => {
-    if (!resource) return <p>Chưa có resource nào.</p>;
+    if (!resource) return <p>{t('app.no_resources')}</p>;
     // `key` gives each page fresh state when the URL changes.
     const key = `${resource.name}/${second ?? ''}/${third ?? ''}`;
     const props = { key, resource, onError };
@@ -73,7 +83,7 @@ export default function App() {
           </span>
           {meta.title}
         </a>
-        <p className="mb-2 px-2 text-xs font-semibold uppercase tracking-wide text-slate-400">Resources</p>
+        <p className="mb-2 px-2 text-xs font-semibold uppercase tracking-wide text-slate-400">{t('app.resources')}</p>
         <nav className="flex flex-col gap-1">
           {meta.resources.map((r) => (
             <a
@@ -86,9 +96,12 @@ export default function App() {
             </a>
           ))}
         </nav>
-        <button type="button" className="btn mt-4 self-start md:mt-auto" onClick={() => logout()}>
-          Đăng xuất
-        </button>
+        <div className="mt-4 flex flex-col items-start gap-2 md:mt-auto">
+          <LocaleSwitcher />
+          <button type="button" className="btn" onClick={() => logout()}>
+            {t('actions.sign_out')}
+          </button>
+        </div>
       </aside>
       <main className="min-w-0 flex-1 p-4 md:p-8">
         <div className="mx-auto max-w-5xl">

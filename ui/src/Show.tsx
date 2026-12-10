@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { endpoint, request, type Resource, type Row } from './api';
 import { Value } from './fields';
+import { t } from './i18n';
 
 type Props = { resource: Resource; id: string; onError: (e: unknown) => void };
 
@@ -13,7 +14,7 @@ export default function Show({ resource, id, onError }: Props) {
   }, []);
 
   const remove = () => {
-    if (!window.confirm(`Xoá mục #${id}?`)) return;
+    if (!window.confirm(t('list.confirm_delete', { id }))) return;
     request(endpoint(resource, id), 'DELETE')
       .then(() => {
         location.hash = base;
@@ -26,9 +27,9 @@ export default function Show({ resource, id, onError }: Props) {
       <div className="mb-4 flex flex-wrap items-center justify-between gap-4">
         <h1 className="text-2xl font-semibold">{resource.label} #{id}</h1>
         <div className="flex gap-2">
-          <a href={base} className="btn">Quay lại</a>
-          <button type="button" className="btn-danger" onClick={remove}>Xoá</button>
-          <a href={`${base}/${id}/edit`} className="btn-primary">Sửa</a>
+          <a href={base} className="btn">{t('actions.back')}</a>
+          <button type="button" className="btn-danger" onClick={remove}>{t('actions.delete')}</button>
+          <a href={`${base}/${id}/edit`} className="btn-primary">{t('actions.edit')}</a>
         </div>
       </div>
       {row && (

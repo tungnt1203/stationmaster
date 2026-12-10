@@ -1,0 +1,47 @@
+language:
+  name: English
+actions:
+  new: New
+  save: Save
+  cancel: Cancel
+  delete: Delete
+  edit: Edit
+  view: View
+  back: Back
+  sign_in: Sign in
+  sign_out: Sign out
+  previous: Previous
+  next: Next
+app:
+  resources: Resources
+  loading: Loading…
+  no_resources: No resources yet.
+login:
+  title: Admin sign in
+  email: Email
+  password: Password
+  failed: Wrong email or password
+  expired: Your session has expired
+list:
+  search: Search
+  empty: Nothing here yet.
+  count: "%{count} items"
+  page: "Page %{page}/%{total}"
+  actions: Actions
+  confirm_delete: "Delete item #%{id}?"
+form:
+  new_title: "New: %{resource}"
+  edit_title: "Edit: %{resource} #%{id}"
+  choose: Choose…
+values:
+  true_label: "Yes"
+  false_label: "No"
+errors:
+  required: "%{field} can't be blank"
+  invalid: "%{field} is invalid"
+  missing_reference: "%{field} doesn't exist"
+  in_use: "Can't delete: used by %{count} items in \"%{resource}\""
+  unauthorized: You're not signed in
+  forbidden: This account isn't an administrator
+  database: Database error
+  not_found: Not found

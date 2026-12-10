@@ -51,6 +51,37 @@ row that another resource still points to.
 
 Modifiers: `required`, `readonly`, `sortable`, `searchable`, `hide_on_index`.
 
+## Languages
+
+English by default. `en` and `vi` are built in.
+
+```rust
+Station::new("My App").locale("vi")            // one language
+Station::new("My App").locales(&["vi", "en"])  // with a switcher; first is the default
+```
+
+Each request uses the language picked in the switcher or with `/admin?locale=en`,
+else the browser's `Accept-Language`, else the default.
+
+Your app's `config/locales/{locale}.yml` can translate labels, change any
+message from [`locales/en.yml`](locales/en.yml), or add a language:
+
+```yaml
+resources:
+  products:
+    label: Products
+    fields:
+      name: Name
+      price: Price
+    options:
+      status:
+        draft: Draft
+        published: Published
+```
+
+Anything not translated shows the label written in code, and missing messages
+fall back to English.
+
 ## Not yet
 
 `has_many`, filters, custom actions, file uploads, dashboards, per-resource

@@ -1,0 +1,47 @@
+language:
+  name: Tiếng Việt
+actions:
+  new: Thêm mới
+  save: Lưu
+  cancel: Huỷ
+  delete: Xoá
+  edit: Sửa
+  view: Xem
+  back: Quay lại
+  sign_in: Đăng nhập
+  sign_out: Đăng xuất
+  previous: Trước
+  next: Sau
+app:
+  resources: Resources
+  loading: Đang tải…
+  no_resources: Chưa có resource nào.
+login:
+  title: Đăng nhập quản trị
+  email: Email
+  password: Mật khẩu
+  failed: Email hoặc mật khẩu không đúng
+  expired: Phiên đăng nhập đã hết hạn
+list:
+  search: Tìm kiếm
+  empty: Không có dữ liệu.
+  count: "%{count} mục"
+  page: "Trang %{page}/%{total}"
+  actions: Thao tác
+  confirm_delete: "Xoá mục #%{id}?"
+form:
+  new_title: "Thêm %{resource}"
+  edit_title: "Sửa %{resource} #%{id}"
+  choose: Chọn…
+values:
+  true_label: Có
+  false_label: Không
+errors:
+  required: "%{field} không được để trống"
+  invalid: "%{field} không hợp lệ"
+  missing_reference: "%{field} không tồn tại"
+  in_use: "Không thể xoá: đang được dùng bởi %{count} mục trong \"%{resource}\""
+  unauthorized: Bạn chưa đăng nhập
+  forbidden: Tài khoản này không có quyền quản trị
+  database: Lỗi cơ sở dữ liệu
+  not_found: Không tìm thấy

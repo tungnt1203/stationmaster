@@ -1,3 +1,5 @@
+import { chosenLocale } from './i18n';
+
 export type Kind = 'text' | 'textarea' | 'number' | 'boolean' | 'select' | 'datetime' | 'belongs_to';
 
 export type Field = {
@@ -39,12 +41,14 @@ export class ApiError extends Error {
 
 export async function request<T>(url: string, method = 'GET', body?: unknown): Promise<T> {
   const token = session.get();
+  const chosen = chosenLocale();
   const res = await fetch(url, {
     method,
     body: body === undefined ? undefined : JSON.stringify(body),
     headers: {
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(chosen ? { 'X-Locale': chosen } : {}),
     },
   });
   if (!res.ok) {

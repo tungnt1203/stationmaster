@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { endpoint, type List as Page, request, type Resource, type Row } from './api';
 import { Value } from './fields';
+import { t } from './i18n';
 
 type Props = { resource: Resource; onError: (e: unknown) => void };
 
@@ -46,7 +47,7 @@ export default function List({ resource, onError }: Props) {
     setQuery((c) => ({ ...c, page: 1, sort: key, dir: c.sort === key && c.dir === 'asc' ? 'desc' : 'asc' }));
 
   const remove = (row: Row) => {
-    if (!window.confirm(`Xoá mục #${row.id}?`)) return;
+    if (!window.confirm(t('list.confirm_delete', { id: row.id }))) return;
     request(endpoint(resource, row.id), 'DELETE')
       .then(() => setVersion((v) => v + 1))
       .catch(onError);
@@ -56,7 +57,7 @@ export default function List({ resource, onError }: Props) {
     <>
       <div className="mb-4 flex items-center justify-between gap-4">
         <h1 className="text-2xl font-semibold">{resource.label}</h1>
-        <a href={`${base}/new`} className="btn-primary">Thêm mới</a>
+        <a href={`${base}/new`} className="btn-primary">{t('actions.new')}</a>
       </div>
 
       <div className="card">
@@ -65,8 +66,8 @@ export default function List({ resource, onError }: Props) {
             <input
               className="input max-w-xs"
               type="search"
-              aria-label="Tìm kiếm"
-              placeholder="Tìm kiếm…"
+              aria-label={t('list.search')}
+              placeholder={`${t('list.search')}…`}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -88,7 +89,7 @@ export default function List({ resource, onError }: Props) {
                     )}
                   </th>
                 ))}
-                <th className="px-4 py-3"><span className="sr-only">Thao tác</span></th>
+                <th className="px-4 py-3"><span className="sr-only">{t('list.actions')}</span></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -103,16 +104,16 @@ export default function List({ resource, onError }: Props) {
                     </td>
                   ))}
                   <td className="whitespace-nowrap px-4 py-3 text-right text-slate-500">
-                    <a href={`${base}/${row.id}`} className="px-2 hover:text-indigo-600">Xem</a>
-                    <a href={`${base}/${row.id}/edit`} className="px-2 hover:text-indigo-600">Sửa</a>
-                    <button type="button" className="cursor-pointer px-2 hover:text-red-600" onClick={() => remove(row)}>Xoá</button>
+                    <a href={`${base}/${row.id}`} className="px-2 hover:text-indigo-600">{t('actions.view')}</a>
+                    <a href={`${base}/${row.id}/edit`} className="px-2 hover:text-indigo-600">{t('actions.edit')}</a>
+                    <button type="button" className="cursor-pointer px-2 hover:text-red-600" onClick={() => remove(row)}>{t('actions.delete')}</button>
                   </td>
                 </tr>
               ))}
               {data?.rows.length === 0 && (
                 <tr>
                   <td colSpan={columns.length + 2} className="px-4 py-12 text-center text-slate-500">
-                    Không có dữ liệu.
+                    {t('list.empty')}
                   </td>
                 </tr>
               )}
@@ -121,11 +122,11 @@ export default function List({ resource, onError }: Props) {
         </div>
         {data && (
           <div className="flex items-center justify-between border-t border-slate-200 px-4 py-3 text-sm text-slate-500">
-            <span>{data.total} mục</span>
+            <span>{t('list.count', { count: data.total })}</span>
             <div className="flex items-center gap-2">
-              <button type="button" className="btn" disabled={data.page <= 1} onClick={() => setQuery((c) => ({ ...c, page: c.page - 1 }))}>Trước</button>
-              Trang {data.page}/{data.total_pages}
-              <button type="button" className="btn" disabled={data.page >= data.total_pages} onClick={() => setQuery((c) => ({ ...c, page: c.page + 1 }))}>Sau</button>
+              <button type="button" className="btn" disabled={data.page <= 1} onClick={() => setQuery((c) => ({ ...c, page: c.page - 1 }))}>{t('actions.previous')}</button>
+              {t('list.page', { page: data.page, total: data.total_pages })}
+              <button type="button" className="btn" disabled={data.page >= data.total_pages} onClick={() => setQuery((c) => ({ ...c, page: c.page + 1 }))}>{t('actions.next')}</button>
             </div>
           </div>
         )}
