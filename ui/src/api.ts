@@ -1,0 +1,58 @@
+export type Kind = 'text' | 'textarea' | 'number' | 'boolean' | 'select' | 'datetime' | 'belongs_to';
+
+export type Field = {
+  key: string;
+  label: string;
+  kind: Kind;
+  options: { value: string; label: string }[];
+  target: { resource: string; display: string } | null;
+  required: boolean;
+  readonly: boolean;
+  sortable: boolean;
+  searchable: boolean;
+  on_index: boolean;
+};
+
+export type Resource = { name: string; label: string; fields: Field[] };
+export type Meta = { title: string; resources: Resource[] };
+export type Row = { id: number; _labels?: Record<string, string> } & Record<string, unknown>;
+export type Choice = { id: number; label: string };
+export type List = { rows: Row[]; total: number; page: number; total_pages: number };
+
+const TOKEN = 'stationmaster_token';
+export const session = {
+  get: () => localStorage.getItem(TOKEN),
+  set: (token: string) => localStorage.setItem(TOKEN, token),
+  clear: () => localStorage.removeItem(TOKEN),
+};
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    /** Messages per field, for validation failures. */
+    readonly fields: Record<string, string> = {},
+  ) {
+    super(message);
+  }
+}
+
+export async function request<T>(url: string, method = 'GET', body?: unknown): Promise<T> {
+  const token = session.get();
+  const res = await fetch(url, {
+    method,
+    body: body === undefined ? undefined : JSON.stringify(body),
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    throw new ApiError(data?.message ?? `HTTP ${res.status}`, res.status, data?.errors);
+  }
+  return res.status === 204 ? (undefined as T) : res.json();
+}
+
+export const endpoint = (resource: Resource, id?: number | string) =>
+  `/admin/api/resources/${resource.name}${id === undefined ? '' : `/${id}`}`;

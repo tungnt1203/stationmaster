@@ -1,0 +1,17 @@
+[package]
+name = "stationmaster"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Declarative admin panel for Loco apps"
+repository = "https://github.com/tungnt1203/stationmaster"
+
+[dependencies]
+loco-rs = { version = "1.4", default-features = false, features = ["auth", "with-db"] }
+axum = "0.8"
+sea-orm = "2.0"
+async-trait = "0.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+include_dir = "0.7"
+tracing = "0.1"

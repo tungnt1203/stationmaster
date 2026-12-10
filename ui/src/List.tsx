@@ -1,0 +1,135 @@
+import { useEffect, useState } from 'react';
+import { endpoint, type List as Page, request, type Resource, type Row } from './api';
+import { Value } from './fields';
+
+type Props = { resource: Resource; onError: (e: unknown) => void };
+
+export default function List({ resource, onError }: Props) {
+  const [data, setData] = useState<Page>();
+  const [search, setSearch] = useState('');
+  const [query, setQuery] = useState({ q: '', page: 1, sort: '', dir: 'asc' });
+  const [version, setVersion] = useState(0);
+
+  const columns = resource.fields.filter((f) => f.on_index);
+  const searchable = resource.fields.some((f) => f.searchable);
+  const base = `#/${resource.name}`;
+
+  // Wait for a pause in typing before searching.
+  useEffect(() => {
+    const timer = setTimeout(
+      () => setQuery((c) => (c.q === search ? c : { ...c, q: search, page: 1 })),
+      300,
+    );
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  useEffect(() => {
+    // A slower, older response must not overwrite a newer one.
+    let stale = false;
+    const params = new URLSearchParams({ ...query, page: String(query.page) });
+    request<Page>(`${endpoint(resource)}?${params}`)
+      .then((next) => {
+        if (stale) return;
+        if (next.rows.length === 0 && next.page > 1) {
+          setQuery((c) => ({ ...c, page: next.total_pages }));
+        } else {
+          setData(next);
+        }
+      })
+      .catch(onError);
+    return () => {
+      stale = true;
+    };
+  }, [query, version]);
+
+  const sortBy = (key: string) =>
+    setQuery((c) => ({ ...c, page: 1, sort: key, dir: c.sort === key && c.dir === 'asc' ? 'desc' : 'asc' }));
+
+  const remove = (row: Row) => {
+    if (!window.confirm(`Xoá mục #${row.id}?`)) return;
+    request(endpoint(resource, row.id), 'DELETE')
+      .then(() => setVersion((v) => v + 1))
+      .catch(onError);
+  };
+
+  return (
+    <>
+      <div className="mb-4 flex items-center justify-between gap-4">
+        <h1 className="text-2xl font-semibold">{resource.label}</h1>
+        <a href={`${base}/new`} className="btn-primary">Thêm mới</a>
+      </div>
+
+      <div className="card">
+        {searchable && (
+          <div className="border-b border-slate-200 p-3">
+            <input
+              className="input max-w-xs"
+              type="search"
+              aria-label="Tìm kiếm"
+              placeholder="Tìm kiếm…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+        )}
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+              <tr>
+                <th className="px-4 py-3">ID</th>
+                {columns.map((f) => (
+                  <th key={f.key} className="px-4 py-3">
+                    {f.sortable ? (
+                      <button type="button" className="cursor-pointer uppercase hover:text-slate-900" onClick={() => sortBy(f.key)}>
+                        {f.label} {query.sort === f.key ? (query.dir === 'asc' ? '↑' : '↓') : '↕'}
+                      </button>
+                    ) : (
+                      f.label
+                    )}
+                  </th>
+                ))}
+                <th className="px-4 py-3"><span className="sr-only">Thao tác</span></th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {data?.rows.map((row) => (
+                <tr key={row.id} className="hover:bg-slate-50">
+                  <td className="px-4 py-3">
+                    <a href={`${base}/${row.id}`} className="font-medium text-indigo-600 hover:underline">#{row.id}</a>
+                  </td>
+                  {columns.map((f) => (
+                    <td key={f.key} className="max-w-xs truncate px-4 py-3">
+                      <Value field={f} row={row} />
+                    </td>
+                  ))}
+                  <td className="whitespace-nowrap px-4 py-3 text-right text-slate-500">
+                    <a href={`${base}/${row.id}`} className="px-2 hover:text-indigo-600">Xem</a>
+                    <a href={`${base}/${row.id}/edit`} className="px-2 hover:text-indigo-600">Sửa</a>
+                    <button type="button" className="cursor-pointer px-2 hover:text-red-600" onClick={() => remove(row)}>Xoá</button>
+                  </td>
+                </tr>
+              ))}
+              {data?.rows.length === 0 && (
+                <tr>
+                  <td colSpan={columns.length + 2} className="px-4 py-12 text-center text-slate-500">
+                    Không có dữ liệu.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+        {data && (
+          <div className="flex items-center justify-between border-t border-slate-200 px-4 py-3 text-sm text-slate-500">
+            <span>{data.total} mục</span>
+            <div className="flex items-center gap-2">
+              <button type="button" className="btn" disabled={data.page <= 1} onClick={() => setQuery((c) => ({ ...c, page: c.page - 1 }))}>Trước</button>
+              Trang {data.page}/{data.total_pages}
+              <button type="button" className="btn" disabled={data.page >= data.total_pages} onClick={() => setQuery((c) => ({ ...c, page: c.page + 1 }))}>Sau</button>
+            </div>
+          </div>
+        )}
+      </div>
+    </>
+  );
+}

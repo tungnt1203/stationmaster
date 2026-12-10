@@ -1,0 +1,213 @@
+//! CRUD over any SeaORM entity, speaking JSON, so the HTTP layer doesn't need
+//! to know the concrete types.
+
+use std::{marker::PhantomData, str::FromStr};
+
+use async_trait::async_trait;
+use sea_orm::{
+    ActiveModelBehavior, ActiveModelTrait, ActiveValue, ColumnTrait, ColumnType, Condition,
+    DatabaseConnection, DbErr, EntityTrait, IntoActiveModel, Iterable, Order, PaginatorTrait,
+    QueryFilter, QueryOrder, QuerySelect, TryIntoModel,
+};
+use serde::{de::DeserializeOwned, Serialize};
+use serde_json::{Map, Value};
+
+pub(crate) struct Query {
+    pub page: u64,
+    pub per_page: u64,
+    /// Text to look for, and the columns to look in.
+    pub search: Option<(String, Vec<String>)>,
+    /// Column and whether it's descending.
+    pub sort: (String, bool),
+}
+
+#[async_trait]
+pub(crate) trait Repo: Send + Sync {
+    /// `None` when the entity has no such column, else whether it's nullable.
+    fn nullable(&self, column: &str) -> Option<bool>;
+    async fn list(&self, db: &DatabaseConnection, query: Query)
+        -> Result<(Vec<Value>, u64), DbErr>;
+    async fn find(&self, db: &DatabaseConnection, id: i64) -> Result<Option<Value>, DbErr>;
+    /// Rows with these ids, or the newest `limit` rows when `ids` is `None`.
+    async fn pick(
+        &self,
+        db: &DatabaseConnection,
+        ids: Option<Vec<i64>>,
+        limit: u64,
+    ) -> Result<Vec<Value>, DbErr>;
+    /// How many rows have `column` equal to `value`.
+    async fn count_where(
+        &self,
+        db: &DatabaseConnection,
+        column: &str,
+        value: i64,
+    ) -> Result<u64, DbErr>;
+    async fn create(
+        &self,
+        db: &DatabaseConnection,
+        input: Map<String, Value>,
+    ) -> Result<Value, DbErr>;
+    async fn update(
+        &self,
+        db: &DatabaseConnection,
+        id: i64,
+        input: Map<String, Value>,
+    ) -> Result<Option<Value>, DbErr>;
+    async fn delete(&self, db: &DatabaseConnection, id: i64) -> Result<bool, DbErr>;
+}
+
+pub(crate) struct SeaRepo<E, A>(pub PhantomData<fn() -> (E, A)>);
+
+fn to_json<M: Serialize>(model: &M) -> Result<Value, DbErr> {
+    serde_json::to_value(model).map_err(|e| DbErr::Json(e.to_string()))
+}
+
+fn column<E: EntityTrait>(name: &str) -> Result<E::Column, DbErr>
+where
+    E::Column: FromStr,
+{
+    E::Column::from_str(name).map_err(|_| DbErr::Custom(format!("unknown column `{name}`")))
+}
+
+/// Convert submitted JSON into column values, for the submitted columns only.
+fn values<E, A>(mut input: Map<String, Value>) -> Result<Vec<(E::Column, sea_orm::Value)>, DbErr>
+where
+    E: EntityTrait,
+    E::Model: Serialize + DeserializeOwned + IntoActiveModel<A>,
+    A: ActiveModelTrait<Entity = E> + TryIntoModel<E::Model>,
+{
+    let submitted: Vec<E::Column> = E::Column::iter()
+        .filter(|c| input.contains_key(c.json_key()))
+        .collect();
+    // `from_json` fills absent columns with defaults, but its default for a
+    // date or time doesn't parse back. Give those a valid placeholder, which
+    // is discarded below.
+    for column in E::Column::iter() {
+        let placeholder = match column.def().get_column_type() {
+            ColumnType::TimestampWithTimeZone => "1970-01-01T00:00:00Z",
+            ColumnType::DateTime | ColumnType::Timestamp => "1970-01-01T00:00:00",
+            ColumnType::Date => "1970-01-01",
+            ColumnType::Time => "00:00:00",
+            _ => continue,
+        };
+        input
+            .entry(column.json_key().to_string())
+            .or_insert_with(|| placeholder.into());
+    }
+    let parsed = A::from_json(Value::Object(input))?;
+    Ok(submitted
+        .into_iter()
+        .filter_map(|column| match parsed.get(column) {
+            ActiveValue::Set(value) | ActiveValue::Unchanged(value) => Some((column, value)),
+            ActiveValue::NotSet => None,
+        })
+        .collect())
+}
+
+#[async_trait]
+impl<E, A> Repo for SeaRepo<E, A>
+where
+    E: EntityTrait,
+    E::Column: FromStr,
+    E::Model: Serialize + DeserializeOwned + IntoActiveModel<A> + Send + Sync,
+    A: ActiveModelTrait<Entity = E> + ActiveModelBehavior + TryIntoModel<E::Model> + Send + 'static,
+{
+    fn nullable(&self, name: &str) -> Option<bool> {
+        E::Column::from_str(name).ok().map(|c| c.def().is_null())
+    }
+
+    async fn list(
+        &self,
+        db: &DatabaseConnection,
+        query: Query,
+    ) -> Result<(Vec<Value>, u64), DbErr> {
+        let mut select = E::find();
+        if let Some((text, columns)) = &query.search {
+            let mut any = Condition::any();
+            for name in columns {
+                any = any.add(column::<E>(name)?.contains(text.as_str()));
+            }
+            select = select.filter(any);
+        }
+        let total = select.clone().count(db).await?;
+        let (sort, descending) = &query.sort;
+        let order = if *descending { Order::Desc } else { Order::Asc };
+        let models = select
+            .order_by(column::<E>(sort)?, order)
+            .offset((query.page - 1).saturating_mul(query.per_page))
+            .limit(query.per_page)
+            .all(db)
+            .await?;
+        let rows = models.iter().map(to_json).collect::<Result<_, _>>()?;
+        Ok((rows, total))
+    }
+
+    async fn find(&self, db: &DatabaseConnection, id: i64) -> Result<Option<Value>, DbErr> {
+        let model = E::find().filter(column::<E>("id")?.eq(id)).one(db).await?;
+        model.as_ref().map(to_json).transpose()
+    }
+
+    async fn pick(
+        &self,
+        db: &DatabaseConnection,
+        ids: Option<Vec<i64>>,
+        limit: u64,
+    ) -> Result<Vec<Value>, DbErr> {
+        let id = column::<E>("id")?;
+        let mut select = E::find().order_by(id, Order::Desc);
+        select = match ids {
+            Some(ids) => select.filter(id.is_in(ids)),
+            None => select.limit(limit),
+        };
+        select.all(db).await?.iter().map(to_json).collect()
+    }
+
+    async fn count_where(
+        &self,
+        db: &DatabaseConnection,
+        name: &str,
+        value: i64,
+    ) -> Result<u64, DbErr> {
+        E::find()
+            .filter(column::<E>(name)?.eq(value))
+            .count(db)
+            .await
+    }
+
+    async fn create(
+        &self,
+        db: &DatabaseConnection,
+        input: Map<String, Value>,
+    ) -> Result<Value, DbErr> {
+        let mut active = A::new();
+        for (column, value) in values::<E, A>(input)? {
+            active.set(column, value);
+        }
+        to_json(&active.insert(db).await?)
+    }
+
+    async fn update(
+        &self,
+        db: &DatabaseConnection,
+        id: i64,
+        input: Map<String, Value>,
+    ) -> Result<Option<Value>, DbErr> {
+        let Some(model) = E::find().filter(column::<E>("id")?.eq(id)).one(db).await? else {
+            return Ok(None);
+        };
+        let mut active: A = model.into_active_model();
+        for (column, value) in values::<E, A>(input)? {
+            active.set(column, value);
+        }
+        Ok(Some(to_json(&active.update(db).await?)?))
+    }
+
+    async fn delete(&self, db: &DatabaseConnection, id: i64) -> Result<bool, DbErr> {
+        let Some(model) = E::find().filter(column::<E>("id")?.eq(id)).one(db).await? else {
+            return Ok(false);
+        };
+        let active: A = model.into_active_model();
+        active.delete(db).await?;
+        Ok(true)
+    }
+}

@@ -1,0 +1,46 @@
+import { useEffect, useState } from 'react';
+import { endpoint, request, type Resource, type Row } from './api';
+import { Value } from './fields';
+
+type Props = { resource: Resource; id: string; onError: (e: unknown) => void };
+
+export default function Show({ resource, id, onError }: Props) {
+  const [row, setRow] = useState<Row>();
+  const base = `#/${resource.name}`;
+
+  useEffect(() => {
+    request<Row>(endpoint(resource, id)).then(setRow).catch(onError);
+  }, []);
+
+  const remove = () => {
+    if (!window.confirm(`Xoá mục #${id}?`)) return;
+    request(endpoint(resource, id), 'DELETE')
+      .then(() => {
+        location.hash = base;
+      })
+      .catch(onError);
+  };
+
+  return (
+    <>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-4">
+        <h1 className="text-2xl font-semibold">{resource.label} #{id}</h1>
+        <div className="flex gap-2">
+          <a href={base} className="btn">Quay lại</a>
+          <button type="button" className="btn-danger" onClick={remove}>Xoá</button>
+          <a href={`${base}/${id}/edit`} className="btn-primary">Sửa</a>
+        </div>
+      </div>
+      {row && (
+        <dl className="card divide-y divide-slate-100">
+          {resource.fields.map((f) => (
+            <div key={f.key} className="gap-4 px-6 py-4 text-sm sm:grid sm:grid-cols-4">
+              <dt className="font-medium text-slate-500">{f.label}</dt>
+              <dd className="sm:col-span-3"><Value field={f} row={row} /></dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </>
+  );
+}

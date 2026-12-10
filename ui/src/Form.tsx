@@ -1,0 +1,69 @@
+import { type FormEvent, useEffect, useState } from 'react';
+import { ApiError, endpoint, request, type Resource, type Row } from './api';
+import { Input } from './fields';
+
+type Props = { resource: Resource; id?: string; onError: (e: unknown) => void };
+
+export default function Form({ resource, id, onError }: Props) {
+  const fields = resource.fields.filter((f) => !f.readonly);
+  const base = `#/${resource.name}`;
+  const back = id ? `${base}/${id}` : base;
+  const [values, setValues] = useState<Record<string, unknown> | undefined>(id ? undefined : {});
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (id) request<Row>(endpoint(resource, id)).then(setValues).catch(onError);
+  }, []);
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    setSaving(true);
+    setErrors({});
+    request<Row>(endpoint(resource, id), id ? 'PUT' : 'POST', values)
+      .then((row) => {
+        location.hash = `${base}/${row.id}`;
+      })
+      .catch((e) => {
+        if (e instanceof ApiError && e.status === 422) setErrors(e.fields);
+        else onError(e);
+      })
+      .finally(() => setSaving(false));
+  };
+
+  return (
+    <>
+      <h1 className="mb-4 text-2xl font-semibold">
+        {id ? `Sửa ${resource.label} #${id}` : `Thêm ${resource.label}`}
+      </h1>
+      {values && (
+        <form onSubmit={submit} noValidate className="card">
+          <div className="divide-y divide-slate-100">
+            {fields.map((f) => (
+              <div key={f.key} className="gap-4 px-6 py-4 sm:grid sm:grid-cols-4">
+                <label htmlFor={f.key} className="pt-2 text-sm font-medium text-slate-500">
+                  {f.label}
+                  {f.required && <span className="text-red-500"> *</span>}
+                </label>
+                <div className="sm:col-span-3">
+                  <Input
+                    field={f}
+                    value={values[f.key]}
+                    onChange={(v) => setValues({ ...values, [f.key]: v })}
+                    choicesUrl={`${endpoint(resource)}/options/${f.key}`}
+                    onError={onError}
+                  />
+                  {errors[f.key] && <p role="alert" className="mt-1 text-sm text-red-600">{errors[f.key]}</p>}
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="flex justify-end gap-2 border-t border-slate-200 bg-slate-50 px-6 py-3">
+            <a href={back} className="btn">Huỷ</a>
+            <button type="submit" className="btn-primary" disabled={saving}>Lưu</button>
+          </div>
+        </form>
+      )}
+    </>
+  );
+}
