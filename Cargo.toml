@@ -6,6 +6,9 @@ publish = false
 description = "Declarative admin panel for Loco apps"
 repository = "https://github.com/tungnt1203/stationmaster"
 
+[workspace]
+members = ["cli"]
+
 [dependencies]
 loco-rs = { version = "1.4", default-features = false, features = ["auth", "with-db"] }
 axum = "0.8"

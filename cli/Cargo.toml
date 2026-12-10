@@ -1,0 +1,15 @@
+[package]
+name = "stationmaster-cli"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Generators for the stationmaster admin panel"
+
+# The `cargo-` prefix is what makes `cargo stationmaster` work.
+[[bin]]
+name = "cargo-stationmaster"
+path = "src/main.rs"
+
+[dependencies]
+syn = { version = "2", features = ["full"] }
+quote = "1"

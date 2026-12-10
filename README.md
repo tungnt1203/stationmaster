@@ -2,7 +2,31 @@
 
 A declarative admin panel for Loco, in the spirit of Rails' Avo.
 
-## Use it
+## Quick start
+
+In a Loco app created with the SaaS starter:
+
+```sh
+cargo install --git https://github.com/tungnt1203/stationmaster stationmaster-cli
+
+cargo stationmaster install            # add the panel to the app
+cargo stationmaster resource product   # manage a table
+ADMIN_EMAILS=you@example.com cargo loco start
+```
+
+Open `/admin` and sign in with that email. If you have no account yet:
+
+```sh
+curl localhost:5150/api/auth/register -H 'Content-Type: application/json' \
+  -d '{"name":"You","email":"you@example.com","password":"change-me"}'
+```
+
+`resource` reads the model in `src/models/_entities/` and writes
+`src/admin/<table>.rs`, guessing each field from its column type. Edit that file
+to change labels or options. For a `category_id` dropdown, add `category`
+first. Columns that look secret (passwords, tokens) are left out.
+
+## Set it up by hand
 
 1. Add the dependency:
 

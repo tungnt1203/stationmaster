@@ -152,6 +152,10 @@ impl Field {
             Some(Value::String(s)) => s.trim().is_empty(),
             Some(_) => false,
         };
+        // An untouched checkbox sends nothing: that's "no".
+        if blank && self.kind == Kind::Boolean && !nullable {
+            return Ok(Value::Bool(false));
+        }
         if blank {
             let text = matches!(self.kind, Kind::Text | Kind::Textarea);
             return match (self.required, nullable) {
@@ -188,5 +192,17 @@ impl Field {
                 .map(Value::from),
         };
         converted.ok_or("errors.invalid")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_untouched_checkbox_is_false() {
+        let field = Field::boolean("active", "Active");
+        assert_eq!(field.coerce(None, false), Ok(Value::Bool(false)));
+        assert_eq!(field.coerce(None, true), Ok(Value::Null));
     }
 }
