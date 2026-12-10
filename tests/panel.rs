@@ -443,6 +443,24 @@ async fn answers_in_the_requested_language() {
 }
 
 #[tokio::test]
+async fn errors_are_worded_in_the_requested_language() {
+    let app = App::new().await;
+    let missing = format!("{PRODUCTS}/999");
+    for (user, status) in [
+        (None, StatusCode::UNAUTHORIZED),
+        (Some("guest"), StatusCode::FORBIDDEN),
+        (Some("admin"), StatusCode::NOT_FOUND),
+    ] {
+        let (got, english) = app.send("GET", &missing, user, None, Some("en")).await;
+        assert_eq!(got, status);
+        let (_, vietnamese) = app.send("GET", &missing, user, None, Some("vi")).await;
+        assert!(english["message"].is_string(), "{english}");
+        assert!(vietnamese["message"].is_string(), "{vietnamese}");
+        assert_ne!(english["message"], vietnamese["message"]);
+    }
+}
+
+#[tokio::test]
 async fn unknown_resources_are_not_found() {
     let app = App::new().await;
     assert_eq!(

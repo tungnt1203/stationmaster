@@ -1,0 +1,61 @@
+//! Everything HTTP. Handlers read the request, call into `resource`, and
+//! shape the response.
+
+mod assets;
+mod auth;
+mod error;
+mod locale;
+mod meta;
+mod records;
+
+use std::sync::Arc;
+
+use axum::{extract::FromRef, middleware, routing::get, Router};
+use loco_rs::app::AppContext;
+
+use crate::Station;
+
+#[derive(Clone)]
+struct StationState {
+    ctx: AppContext,
+    station: Arc<Station>,
+}
+
+// Lets Loco's `JWT` extractor read its config from our state.
+impl FromRef<StationState> for AppContext {
+    fn from_ref(state: &StationState) -> Self {
+        state.ctx.clone()
+    }
+}
+
+pub(crate) fn router(ctx: AppContext, station: Station) -> Router {
+    let state = StationState {
+        ctx,
+        station: Arc::new(station),
+    };
+    let api = Router::new()
+        .route("/meta", get(meta::meta))
+        .route("/locale", get(meta::locale))
+        .route(
+            "/resources/{name}",
+            get(records::list).post(records::create),
+        )
+        .route("/resources/{name}/options/{field}", get(records::options))
+        .route(
+            "/resources/{name}/{id}",
+            get(records::show)
+                .put(records::replace)
+                .patch(records::modify)
+                .delete(records::remove),
+        );
+    Router::new()
+        .nest("/admin/api", api)
+        .route("/admin", get(assets::ui))
+        .route("/admin/", get(assets::ui))
+        .route("/admin/static/{*path}", get(assets::ui))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            error::translate,
+        ))
+        .with_state(state)
+}

@@ -1,0 +1,99 @@
+use std::sync::Arc;
+
+use axum::{
+    extract::{Request, State},
+    http::StatusCode,
+    middleware::Next,
+    response::{IntoResponse, Response},
+    Json,
+};
+use sea_orm::DbErr;
+use serde_json::{json, Map, Value};
+
+use super::{locale::Lang, StationState};
+use crate::Resource;
+
+/// Every way a request can fail. Handlers return it with `?`; [`translate`]
+/// words it in the request's language.
+pub(super) enum Error {
+    Unauthorized,
+    Forbidden,
+    NotFound,
+    /// Messages by field, already translated.
+    Invalid(Map<String, Value>),
+    /// Can't delete: `count` rows of `by` point at the record.
+    InUse {
+        by: Resource,
+        count: u64,
+    },
+    Database(DbErr),
+}
+
+impl From<DbErr> for Error {
+    fn from(err: DbErr) -> Self {
+        Self::Database(err)
+    }
+}
+
+impl Error {
+    fn status(&self) -> StatusCode {
+        match self {
+            Self::Unauthorized => StatusCode::UNAUTHORIZED,
+            Self::Forbidden => StatusCode::FORBIDDEN,
+            Self::NotFound => StatusCode::NOT_FOUND,
+            Self::Invalid(_) => StatusCode::UNPROCESSABLE_ENTITY,
+            Self::InUse { .. } => StatusCode::CONFLICT,
+            Self::Database(_) => StatusCode::INTERNAL_SERVER_ERROR,
+        }
+    }
+
+    fn body(&self, lang: &Lang) -> Value {
+        let text = |key| lang.messages.t(key, &[]);
+        let message = match self {
+            Self::Unauthorized => text("errors.unauthorized"),
+            Self::Forbidden => text("errors.forbidden"),
+            Self::NotFound => text("errors.not_found"),
+            Self::Database(_) => text("errors.database"),
+            Self::InUse { by, count } => lang.messages.t(
+                "errors.in_use",
+                &[
+                    ("count", &count.to_string()),
+                    ("resource", &lang.messages.resource_label(by)),
+                ],
+            ),
+            Self::Invalid(errors) => {
+                let all: Vec<_> = errors.values().filter_map(Value::as_str).collect();
+                return json!({ "message": all.join(", "), "errors": errors });
+            }
+        };
+        json!({ "message": message })
+    }
+}
+
+/// An empty response carrying the error, for [`translate`] to fill in.
+impl IntoResponse for Error {
+    fn into_response(self) -> Response {
+        let mut response = self.status().into_response();
+        response.extensions_mut().insert(Arc::new(self));
+        response
+    }
+}
+
+/// Middleware: write the body of failed requests.
+pub(super) async fn translate(
+    State(state): State<StationState>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let lang = Lang::of(&state, request.headers());
+    let mut response = next.run(request).await;
+    let Some(error) = response.extensions_mut().remove::<Arc<Error>>() else {
+        return response;
+    };
+    if let Error::Database(err) = &*error {
+        // Logged under `loco_rs` because Loco's default filter hides other
+        // crates.
+        tracing::error!(target: "loco_rs::stationmaster", error = %err, "admin panel database error");
+    }
+    (error.status(), Json(error.body(&lang))).into_response()
+}
