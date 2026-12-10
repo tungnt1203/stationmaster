@@ -176,6 +176,11 @@ impl App {
         self.send("PUT", url, Some("admin"), Some(body), None).await
     }
 
+    async fn patch(&self, url: &str, body: Value) -> (StatusCode, Value) {
+        self.send("PATCH", url, Some("admin"), Some(body), None)
+            .await
+    }
+
     async fn delete(&self, url: &str) -> (StatusCode, Value) {
         self.send("DELETE", url, Some("admin"), None, None).await
     }
@@ -211,6 +216,7 @@ async fn only_admins_get_in() {
         ("POST", PRODUCTS),
         ("GET", "/admin/api/resources/products/1"),
         ("PUT", "/admin/api/resources/products/1"),
+        ("PATCH", "/admin/api/resources/products/1"),
         ("DELETE", "/admin/api/resources/products/1"),
         ("GET", "/admin/api/resources/products/options/category_id"),
     ] {
@@ -318,6 +324,34 @@ async fn a_rejected_update_changes_nothing() {
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     let row = app.get(&url).await.1;
     assert_eq!((&row["name"], &row["price"]), (&json!("Mouse"), &json!(1)));
+}
+
+#[tokio::test]
+async fn patch_changes_only_what_it_sends() {
+    let app = App::new().await;
+    let url = format!("{PRODUCTS}/{}", app.product("Mouse", 1).await);
+
+    let (status, row) = app.patch(&url, json!({ "status": "published" })).await;
+    assert_eq!(status, StatusCode::OK, "{row}");
+    assert_eq!(row["status"], "published");
+    assert_eq!((&row["name"], &row["price"]), (&json!("Mouse"), &json!(1)));
+
+    // What is sent is still validated.
+    let (status, body) = app.patch(&url, json!({ "name": "" })).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["errors"], json!({ "name": "Name can't be blank" }));
+    let (status, _) = app.patch(&url, json!({ "category_id": 999 })).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Nothing editable: the record comes back unchanged.
+    let (status, same) = app.patch(&url, json!({ "id": 999 })).await;
+    assert_eq!(status, StatusCode::OK, "{same}");
+    assert_eq!(same["name"], "Mouse");
+
+    let missing = format!("{PRODUCTS}/999");
+    for body in [json!({ "price": 2 }), json!({})] {
+        assert_eq!(app.patch(&missing, body).await.0, StatusCode::NOT_FOUND);
+    }
 }
 
 #[tokio::test]

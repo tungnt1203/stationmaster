@@ -109,7 +109,7 @@ pub(crate) fn router(state: StationState) -> Router {
         .route("/resources/{name}/options/{field}", get(options))
         .route(
             "/resources/{name}/{id}",
-            get(show).put(update).delete(remove),
+            get(show).put(replace).patch(modify).delete(remove),
         );
     Router::new()
         .nest("/admin/api", api)
@@ -352,7 +352,9 @@ async fn create(
     Json(input): Json<Map<String, Value>>,
 ) -> Result<Response, Response> {
     let resource = resource(&state, &lang, &name)?;
-    let input = resource.validate(&input, &lang.messages).map_err(invalid)?;
+    let input = resource
+        .validate(&input, &lang.messages, false)
+        .map_err(invalid)?;
     check_references(&state, &lang, resource, &input).await?;
     let row = resource
         .repo
@@ -362,20 +364,46 @@ async fn create(
     Ok((StatusCode::CREATED, Json(row)).into_response())
 }
 
-async fn update(
+/// `PUT`: the body describes the whole record.
+async fn replace(
     Admin(lang): Admin,
     State(state): State<StationState>,
     Path((name, id)): Path<(String, i64)>,
     Json(input): Json<Map<String, Value>>,
 ) -> Result<Response, Response> {
-    let resource = resource(&state, &lang, &name)?;
-    let input = resource.validate(&input, &lang.messages).map_err(invalid)?;
-    check_references(&state, &lang, resource, &input).await?;
-    resource
-        .repo
-        .update(&state.ctx.db, id, input)
-        .await
-        .map_err(|e| lang.database_error(&e))?
+    update(&state, &lang, &name, id, &input, false).await
+}
+
+/// `PATCH`: only the fields in the body change.
+async fn modify(
+    Admin(lang): Admin,
+    State(state): State<StationState>,
+    Path((name, id)): Path<(String, i64)>,
+    Json(input): Json<Map<String, Value>>,
+) -> Result<Response, Response> {
+    update(&state, &lang, &name, id, &input, true).await
+}
+
+async fn update(
+    state: &StationState,
+    lang: &Lang,
+    name: &str,
+    id: i64,
+    input: &Map<String, Value>,
+    partial: bool,
+) -> Result<Response, Response> {
+    let resource = resource(state, lang, name)?;
+    let input = resource
+        .validate(input, &lang.messages, partial)
+        .map_err(invalid)?;
+    check_references(state, lang, resource, &input).await?;
+    // A patch with nothing to change just returns the record.
+    let row = if input.is_empty() {
+        resource.repo.find(&state.ctx.db, id).await
+    } else {
+        resource.repo.update(&state.ctx.db, id, input).await
+    };
+    row.map_err(|e| lang.database_error(&e))?
         .map(|row| Json(row).into_response())
         .ok_or_else(|| lang.not_found())
 }

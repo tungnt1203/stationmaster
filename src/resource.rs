@@ -51,16 +51,24 @@ impl Resource {
         self
     }
 
-    /// Validate every editable field, reporting all problems at once. Keys the
+    /// Validate editable fields, reporting all problems at once. Keys the
     /// resource doesn't declare as editable are dropped.
+    ///
+    /// With `partial`, fields absent from `input` are left alone; otherwise
+    /// they count as blank.
     pub(crate) fn validate(
         &self,
         input: &Map<String, Value>,
         messages: &Messages,
+        partial: bool,
     ) -> Result<Map<String, Value>, Map<String, Value>> {
         let mut clean = Map::new();
         let mut errors = Map::new();
-        for field in self.fields.iter().filter(|f| !f.readonly) {
+        let wanted = self
+            .fields
+            .iter()
+            .filter(|f| !f.readonly && (!partial || input.contains_key(&f.key)));
+        for field in wanted {
             let nullable = self.repo.nullable(&field.key).unwrap_or(false);
             match field.coerce(input.get(&field.key), nullable) {
                 Ok(value) => {
