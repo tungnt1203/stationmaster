@@ -63,8 +63,10 @@ Station::new("My App").locales(&["vi", "en"])  // with a switcher; first is the 
 Each request uses the language picked in the switcher or with `/admin?locale=en`,
 else the browser's `Accept-Language`, else the default.
 
-Your app's `config/locales/{locale}.yml` can translate labels, change any
-message from [`locales/en.yml`](locales/en.yml), or add a language:
+Your app's files in `config/locales/` can translate labels, change any message
+from [`locales/en.yml`](locales/en.yml), or add a language. For English, the
+panel reads `en.yml` and every `*.en.yml`, so you can keep one file per
+resource (`products.en.yml`). There's no top-level `en:` key.
 
 ```yaml
 resources:

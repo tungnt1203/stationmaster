@@ -1,6 +1,9 @@
 //! Text shown by the panel, in the app's chosen language.
 
-use std::{collections::BTreeMap, path::Path};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
 
 use loco_rs::{Error, Result};
 use serde_yaml_ng::Value;
@@ -16,7 +19,8 @@ pub(crate) struct Messages(pub BTreeMap<String, String>);
 
 impl Messages {
     /// Layers, later ones winning: English, the built-in translation for
-    /// `locale`, then the app's `config/locales/{locale}.yml`.
+    /// `locale`, the app's `{locale}.yml`, then its `*.{locale}.yml` files in
+    /// name order.
     pub fn load(locale: &str, app_dir: &Path) -> Result<Self> {
         let mut messages = Self::default();
         messages.merge(ENGLISH)?;
@@ -32,14 +36,17 @@ impl Messages {
                 false
             }
         };
-        let file = app_dir.join(format!("{locale}.yml"));
-        if file.exists() {
-            messages.merge(&std::fs::read_to_string(&file)?)?;
-        } else if !built_in {
+        let files = app_files(locale, app_dir)?;
+        if files.is_empty() && !built_in {
             return Err(Error::Message(format!(
                 "no translation for locale `{locale}`: create {}",
-                file.display()
+                app_dir.join(format!("{locale}.yml")).display()
             )));
+        }
+        for file in files {
+            messages
+                .merge(&std::fs::read_to_string(&file)?)
+                .map_err(|e| Error::Message(format!("{}: {e}", file.display())))?;
         }
         Ok(messages)
     }
@@ -90,6 +97,28 @@ impl Messages {
                 text.replace(&format!("%{{{name}}}"), value)
             })
     }
+}
+
+/// `{locale}.yml` followed by every `*.{locale}.yml`.
+fn app_files(locale: &str, dir: &Path) -> Result<Vec<PathBuf>> {
+    if !dir.is_dir() {
+        return Ok(Vec::new());
+    }
+    let main = format!("{locale}.yml");
+    let suffix = format!(".{main}");
+    let mut files = Vec::new();
+    for entry in std::fs::read_dir(dir)? {
+        let path = entry?.path();
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if name == main || name.ends_with(&suffix) {
+            files.push(path);
+        }
+    }
+    // The main file first, so the more specific ones override it.
+    files.sort_by_key(|p| (!p.ends_with(&main), p.clone()));
+    Ok(files)
 }
 
 /// The language to answer in: the one the user chose, else the first of the
@@ -180,5 +209,31 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(fr.t("actions.save", &[]), "Enregistrer");
         assert_eq!(fr.t("actions.cancel", &[]), "Cancel");
+    }
+
+    #[test]
+    fn reads_split_files_for_the_locale_only() {
+        let dir = std::env::temp_dir().join(format!("stationmaster-split-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let write = |name: &str, yaml: &str| std::fs::write(dir.join(name), yaml).unwrap();
+        write("en.yml", "actions:\n  save: Main\n  new: Create\n");
+        write(
+            "products.en.yml",
+            "actions:\n  save: Specific\nresources:\n  products:\n    label: Goods\n",
+        );
+        write(
+            "categories.en.yml",
+            "resources:\n  categories:\n    label: Groups\n",
+        );
+        write("products.vi.yml", "actions:\n  cancel: Khác\n");
+
+        let en = Messages::load("en", &dir).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(en.t("resources.products.label", &[]), "Goods");
+        assert_eq!(en.t("resources.categories.label", &[]), "Groups");
+        assert_eq!(en.t("actions.new", &[]), "Create");
+        assert_eq!(en.t("actions.save", &[]), "Specific");
+        assert_eq!(en.t("actions.cancel", &[]), "Cancel");
     }
 }
