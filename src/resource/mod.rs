@@ -12,17 +12,20 @@ use serde::{de::DeserializeOwned, Serialize};
 use crate::repo::{Query, Repo, SeaRepo};
 
 pub use field::{Choice, Field, Kind, Target};
+pub(crate) use relations::HasMany;
 
 const PER_PAGE: u64 = 20;
 /// Keeps the row offset within what the database can take.
 const MAX_PAGE: u64 = 1_000_000_000;
 
-/// A database table managed by the station. It must have an integer `id` column.
+/// One admin page over a database table, which must have an integer `id`
+/// column. Several resources may share a table.
 #[derive(Clone)]
 pub struct Resource {
     pub(crate) name: String,
     pub(crate) label: String,
     pub(crate) fields: Vec<Field>,
+    pub(crate) has_many: Vec<HasMany>,
     pub(crate) repo: Arc<dyn Repo>,
 }
 
@@ -31,7 +34,7 @@ impl Resource {
     ///
     /// ```ignore
     /// Resource::new::<products::Entity, products::ActiveModel>("products", "Products")
-    ///     .field(Field::text("name", "Name").required().searchable())
+    ///     .field(Field::text("name").searchable())
     /// ```
     pub fn new<E, A>(name: &str, label: &str) -> Self
     where
@@ -48,13 +51,37 @@ impl Resource {
             name: name.to_string(),
             label: label.to_string(),
             fields: Vec::new(),
+            has_many: Vec::new(),
             repo: Arc::new(SeaRepo::<E, A>(PhantomData)),
         }
     }
 
+    /// Add a field. It's required if its column is `NOT NULL`, unless it's
+    /// a checkbox, read-only, or marked [`Field::optional`].
     #[must_use]
-    pub fn field(mut self, field: Field) -> Self {
+    pub fn field(mut self, mut field: Field) -> Self {
+        let not_null = self.repo.nullable(&field.key) == Some(false);
+        if not_null && !field.optional && !field.readonly && field.kind != Kind::Boolean {
+            field.required = true;
+        }
         self.fields.push(field);
+        self
+    }
+
+    /// On a record's page, list the rows of `resource` that point at it
+    /// through `key`. That resource must declare `key` as a `belongs_to`
+    /// field.
+    ///
+    /// ```ignore
+    /// // in the `categories` resource
+    /// .has_many("products", "category_id")
+    /// ```
+    #[must_use]
+    pub fn has_many(mut self, resource: &str, key: &str) -> Self {
+        self.has_many.push(HasMany {
+            resource: resource.to_string(),
+            key: key.to_string(),
+        });
         self
     }
 
@@ -93,6 +120,7 @@ impl Resource {
             per_page: PER_PAGE,
             search,
             sort,
+            filter: None,
         }
     }
 }

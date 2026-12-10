@@ -61,31 +61,24 @@ const CATEGORIES: &str = "/admin/api/resources/categories";
 
 fn products_resource() -> Resource {
     Resource::new::<products::Entity, products::ActiveModel>("products", "Products")
-        .field(
-            Field::text("name", "Name")
-                .required()
-                .searchable()
-                .sortable(),
-        )
-        .field(Field::number("price", "Price").required().sortable())
+        .field(Field::text("name").searchable().sortable())
+        .field(Field::number("price").sortable())
         .field(Field::select(
             "status",
-            "Status",
             &[("draft", "Draft"), ("published", "Published")],
         ))
-        .field(Field::textarea("description", "Description"))
-        .field(Field::belongs_to(
-            "category_id",
-            "Category",
-            "categories",
-            "name",
-        ))
-        .field(Field::datetime("created_at", "Created"))
+        .field(Field::textarea("description"))
+        .field(Field::belongs_to("category_id", "categories", "name"))
+        .field(Field::datetime("created_at").label("Created"))
 }
 
 fn categories_resource() -> Resource {
     Resource::new::<categories::Entity, categories::ActiveModel>("categories", "Categories")
-        .field(Field::text("name", "Name").required())
+        .field(Field::text("name"))
+}
+
+fn categories_with_products() -> Resource {
+    categories_resource().has_many("products", "category_id")
 }
 
 fn station() -> Station {
@@ -480,10 +473,154 @@ async fn serves_the_interface_without_a_token() {
 async fn refuses_to_mount_a_wrong_declaration() {
     let ctx = context().await;
     let bad_column =
-        Station::new("Test").resource(categories_resource().field(Field::text("colour", "Colour")));
+        Station::new("Test").resource(categories_resource().field(Field::text("colour")));
     assert!(bad_column.mount(Router::new(), &ctx).is_err());
 
     // `products` points at `categories`, which isn't registered here.
     let missing_target = Station::new("Test").resource(products_resource());
     assert!(missing_target.mount(Router::new(), &ctx).is_err());
+}
+
+#[tokio::test]
+async fn refuses_two_resources_with_one_name() {
+    let ctx = context().await;
+    let twice = Station::new("Test")
+        .resource(categories_resource())
+        .resource(categories_resource());
+    assert!(twice.mount(Router::new(), &ctx).is_err());
+}
+
+#[tokio::test]
+async fn deleting_through_another_resource_of_the_table_is_still_protected() {
+    let ctx = context().await;
+    let groups = Resource::new::<categories::Entity, categories::ActiveModel>("groups", "Groups")
+        .field(Field::text("name"));
+    let app = App {
+        router: station()
+            .resource(groups)
+            .mount(Router::new(), &ctx)
+            .unwrap(),
+    };
+    let (_, category) = app.post(CATEGORIES, json!({ "name": "Accessories" })).await;
+    let (status, _) = app
+        .post(
+            PRODUCTS,
+            json!({ "name": "Mouse", "price": 1, "status": "draft", "category_id": category["id"] }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    let url = format!("/admin/api/resources/groups/{}", category["id"]);
+    assert_eq!(app.delete(&url).await.0, StatusCode::CONFLICT);
+}
+
+#[tokio::test]
+async fn integer_columns_reject_fractions_and_overflows() {
+    let app = App::new().await;
+    for price in [json!("1.5"), json!(1.5), json!("99999999999999999999")] {
+        let (status, body) = app
+            .post(
+                PRODUCTS,
+                json!({ "name": "Mouse", "price": price, "status": "draft" }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{price}: {body}");
+        assert_eq!(body["errors"]["price"], "Price is invalid");
+    }
+}
+
+#[tokio::test]
+async fn not_null_columns_are_required_unless_optional() {
+    let app = App::new().await;
+    let (_, body) = app.post(PRODUCTS, json!({})).await;
+    let mut missing: Vec<_> = body["errors"].as_object().unwrap().keys().collect();
+    missing.sort();
+    assert_eq!(missing, ["name", "price", "status"]);
+
+    let ctx = context().await;
+    let relaxed = Resource::new::<categories::Entity, categories::ActiveModel>("categories", "C")
+        .field(Field::text("name").optional());
+    let app = App {
+        router: Station::new("Test")
+            .resource(relaxed)
+            .authorize(|_, _| async { true })
+            .mount(Router::new(), &ctx)
+            .unwrap(),
+    };
+    let (status, row) = app.post(CATEGORIES, json!({})).await;
+    assert_eq!(status, StatusCode::CREATED, "{row}");
+    assert_eq!(row["name"], "");
+}
+
+#[tokio::test]
+async fn has_many_lists_only_the_rows_pointing_at_the_record() {
+    let ctx = context().await;
+    let app = App {
+        router: Station::new("Test")
+            .resource(products_resource())
+            .resource(categories_with_products())
+            .authorize(|_, pid| async move { pid == "admin" })
+            .mount(Router::new(), &ctx)
+            .unwrap(),
+    };
+    let (_, mice) = app.post(CATEGORIES, json!({ "name": "Mice" })).await;
+    let (_, keyboards) = app.post(CATEGORIES, json!({ "name": "Keyboards" })).await;
+    for (name, category) in [("A", &mice), ("B", &keyboards), ("C", &mice)] {
+        let (status, row) = app
+            .post(
+                PRODUCTS,
+                json!({ "name": name, "price": 1, "status": "draft", "category_id": category["id"] }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{row}");
+    }
+
+    let url = format!("{CATEGORIES}/{}/has_many/products/category_id", mice["id"]);
+    let (status, list) = app.get(&url).await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    assert_eq!(list["total"], 2);
+    assert_eq!(names(&list), ["C", "A"]);
+    // Search still applies, within those rows.
+    assert_eq!(app.get(&format!("{url}?q=B")).await.1["total"], 0);
+
+    assert_eq!(
+        app.send("GET", &url, Some("guest"), None, None).await.0,
+        StatusCode::FORBIDDEN
+    );
+    for wrong in [
+        format!("{CATEGORIES}/999/has_many/products/category_id"),
+        format!("{CATEGORIES}/{}/has_many/products/price", mice["id"]),
+    ] {
+        assert_eq!(app.get(&wrong).await.0, StatusCode::NOT_FOUND, "{wrong}");
+    }
+}
+
+#[tokio::test]
+async fn refuses_a_has_many_without_a_matching_belongs_to() {
+    let ctx = context().await;
+    for (resource, key) in [("products", "price"), ("nothing", "category_id")] {
+        let station = Station::new("Test")
+            .resource(products_resource())
+            .resource(categories_resource().has_many(resource, key));
+        assert!(
+            station.mount(Router::new(), &ctx).is_err(),
+            "{resource}.{key}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn search_treats_wildcards_as_text() {
+    let app = App::new().await;
+    for name in ["Mouse", "100% cotton", "snake_case", "back\\slash"] {
+        app.product(name, 1).await;
+    }
+    for (query, found) in [
+        ("%25", "100% cotton"),
+        ("_", "snake_case"),
+        ("%5C", "back\\slash"),
+    ] {
+        let (_, list) = app.get(&format!("{PRODUCTS}?q={query}")).await;
+        assert_eq!(names(&list), [found], "{query}");
+    }
 }

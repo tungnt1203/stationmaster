@@ -42,6 +42,10 @@ pub(crate) fn router(ctx: AppContext, station: Station) -> Router {
         )
         .route("/resources/{name}/options/{field}", get(records::options))
         .route(
+            "/resources/{name}/{id}/has_many/{child}/{key}",
+            get(records::related),
+        )
+        .route(
             "/resources/{name}/{id}",
             get(records::show)
                 .put(records::replace)

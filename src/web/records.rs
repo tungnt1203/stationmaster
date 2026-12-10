@@ -52,6 +52,40 @@ pub(super) async fn list(
 ) -> Result<Json<Value>, Error> {
     let resource = resource(&state, &name)?;
     let query = resource.query(&params);
+    page_of(&state, resource, query).await
+}
+
+/// The rows of `child` that point at record `id` of `name`.
+pub(super) async fn related(
+    _: Admin,
+    State(state): State<StationState>,
+    Path((name, id, child, key)): Path<(String, i64, String, String)>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Result<Json<Value>, Error> {
+    let parent = resource(&state, &name)?;
+    if !parent
+        .has_many
+        .iter()
+        .any(|m| m.resource == child && m.key == key)
+    {
+        return Err(Error::NotFound);
+    }
+    parent
+        .repo
+        .find(&state.ctx.db, id)
+        .await?
+        .ok_or(Error::NotFound)?;
+    let child = resource(&state, &child)?;
+    let mut query = child.query(&params);
+    query.filter = Some((key, id));
+    page_of(&state, child, query).await
+}
+
+async fn page_of(
+    state: &StationState,
+    resource: &Resource,
+    query: crate::repo::Query,
+) -> Result<Json<Value>, Error> {
     let (page, per_page) = (query.page, query.per_page);
     let (mut rows, total) = resource.repo.list(&state.ctx.db, query).await?;
     relations::add_labels(&state.ctx.db, &state.station.resources, resource, &mut rows).await?;
@@ -142,7 +176,7 @@ pub(super) async fn remove(
 ) -> Result<StatusCode, Error> {
     let target = resource(&state, &name)?;
     // Refuse to leave other rows pointing at nothing.
-    let used = relations::used_by(&state.ctx.db, &state.station.resources, &name, id).await?;
+    let used = relations::used_by(&state.ctx.db, &state.station.resources, target, id).await?;
     if let Some((by, count)) = used {
         return Err(Error::InUse {
             by: by.clone(),

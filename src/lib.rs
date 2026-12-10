@@ -8,8 +8,8 @@
 //!     let station = Station::new("My App")
 //!         .resource(
 //!             Resource::new::<products::Entity, products::ActiveModel>("products", "Products")
-//!                 .field(Field::text("name", "Name").required().searchable())
-//!                 .field(Field::number("price", "Price").sortable()),
+//!                 .field(Field::text("name").searchable())
+//!                 .field(Field::number("price").sortable()),
 //!         )
 //!         .authorize(|ctx, user_pid| async move { is_admin(&ctx, &user_pid).await });
 //!     station.mount(router, ctx)

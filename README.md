@@ -40,11 +40,11 @@ stationmaster = { git = "https://github.com/tungnt1203/stationmaster" }
 
 ```rust
 Resource::new::<Entity, ActiveModel>("products", "Products")
-    .field(Field::text("name", "Name").required().searchable().sortable())
-    .field(Field::number("price", "Price").required().sortable())
-    .field(Field::select("status", "Status", &[("draft", "Draft")]))
-    .field(Field::textarea("description", "Description"))
-    .field(Field::datetime("created_at", "Created").sortable())
+    .field(Field::text("name").searchable().sortable())
+    .field(Field::number("price").sortable())
+    .field(Field::select("status", &[("draft", "Draft")]))
+    .field(Field::textarea("description"))
+    .field(Field::datetime("created_at").label("Created").sortable())
 ```
 
 3. Mount it in `impl Hooks for App`:
@@ -67,13 +67,25 @@ async fn after_routes(router: axum::Router, ctx: &AppContext) -> Result<axum::Ro
 `belongs_to`:
 
 ```rust
-Field::belongs_to("category_id", "Category", "categories", "name")
+Field::belongs_to("category_id", "categories", "name")
 ```
 
 The target must also be a registered resource. The panel refuses to delete a
 row that another resource still points to.
 
-Modifiers: `required`, `readonly`, `sortable`, `searchable`, `hide_on_index`.
+Modifiers: `label`, `required`, `optional`, `readonly`, `sortable`,
+`searchable`, `hide_on_index`.
+
+Labels come from column names (`category_id` reads "Category"). Fields on
+`NOT NULL` columns are required unless marked `optional`; checkboxes never are.
+See [CONVENTIONS.md](CONVENTIONS.md).
+
+To list those rows on the target's own page, add `has_many` to it:
+
+```rust
+// in the `categories` resource
+.has_many("products", "category_id")
+```
 
 ## Languages
 
@@ -110,7 +122,7 @@ fall back to English.
 
 ## Not yet
 
-`has_many`, filters, custom actions, file uploads, dashboards, per-resource
+Filters, computed fields, custom actions, file uploads, dashboards, per-resource
 permissions.
 
 ## Tests

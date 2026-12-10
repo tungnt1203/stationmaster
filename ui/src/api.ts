@@ -15,7 +15,8 @@ export type Field = {
   on_index: boolean;
 };
 
-export type Resource = { name: string; label: string; fields: Field[] };
+export type HasMany = { resource: string; key: string };
+export type Resource = { name: string; label: string; fields: Field[]; has_many: HasMany[] };
 export type Meta = { title: string; resources: Resource[] };
 export type Row = { id: number; _labels?: Record<string, string> } & Record<string, unknown>;
 export type Choice = { id: number; label: string };

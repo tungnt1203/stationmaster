@@ -33,7 +33,12 @@ pub(super) async fn meta(Admin(lang): Admin, State(state): State<StationState>) 
         .iter()
         .map(|r| {
             let fields: Vec<_> = r.fields.iter().map(|f| lang.messages.field(r, f)).collect();
-            json!({ "name": r.name, "label": lang.messages.resource_label(r), "fields": fields })
+            json!({
+                "name": r.name,
+                "label": lang.messages.resource_label(r),
+                "fields": fields,
+                "has_many": r.has_many,
+            })
         })
         .collect();
     Json(json!({ "title": state.station.title, "resources": resources }))

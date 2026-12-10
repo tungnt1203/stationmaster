@@ -70,7 +70,7 @@ export default function App() {
     const props = { key, resource, onError };
     if (second === 'new') return <Form {...props} />;
     if (second && third === 'edit') return <Form {...props} id={second} />;
-    if (second) return <Show {...props} id={second} />;
+    if (second) return <Show {...props} resources={meta.resources} id={second} />;
     return <List {...props} />;
   };
 

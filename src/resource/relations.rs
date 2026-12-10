@@ -1,13 +1,31 @@
-//! `belongs_to`: naming what a foreign key points to, and keeping it valid.
+//! Foreign keys: naming what they point to, keeping them valid, and following
+//! them backwards.
 
 use sea_orm::{DatabaseConnection, DbErr};
+use serde::Serialize;
 use serde_json::{json, Map, Value};
 
-use super::{Resource, Target};
+use super::{Field, Resource, Target};
 use crate::i18n::Messages;
 
 /// Most choices a `belongs_to` dropdown offers.
 const MAX_CHOICES: u64 = 500;
+
+/// The rows of another resource that point back at a record.
+#[derive(Clone, Debug, Serialize)]
+pub(crate) struct HasMany {
+    /// Name of the other resource.
+    pub resource: String,
+    /// Its foreign key.
+    pub key: String,
+}
+
+/// Whether `field` is a foreign key into the table of `resource`.
+pub(crate) fn points_at(resources: &[Resource], field: &Field, resource: &Resource) -> bool {
+    field.target.as_ref().is_some_and(|t| {
+        find(resources, &t.resource).is_some_and(|r| r.repo.table() == resource.repo.table())
+    })
+}
 
 pub(crate) fn find<'a>(resources: &'a [Resource], name: &str) -> Option<&'a Resource> {
     resources.iter().find(|r| r.name == name)
@@ -87,16 +105,17 @@ pub(crate) async fn missing_references(
     Ok(errors)
 }
 
-/// The first resource with rows pointing at row `id` of `name`, and how many.
+/// The first resource with rows pointing at row `id` of `target`'s table, and
+/// how many. Matching by table covers every resource that shares it.
 pub(crate) async fn used_by<'a>(
     db: &DatabaseConnection,
     resources: &'a [Resource],
-    name: &str,
+    target: &Resource,
     id: i64,
 ) -> Result<Option<(&'a Resource, u64)>, DbErr> {
     for other in resources {
         for field in &other.fields {
-            if field.target.as_ref().is_some_and(|t| t.resource == name) {
+            if points_at(resources, field, target) {
                 let count = other.repo.count_where(db, &field.key, id).await?;
                 if count > 0 {
                     return Ok(Some((other, count)));

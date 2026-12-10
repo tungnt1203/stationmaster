@@ -111,16 +111,14 @@ fn generate(
             notes.push(format!("left out `{name}`: it looks secret"));
             continue;
         }
-        let label = humanize(name);
-        let required = if column.nullable { "" } else { ".required()" };
         let ty = column.ty.rsplit("::").next().unwrap_or_default();
 
         let field = if ty.starts_with("DateTime") {
-            let field = format!("Field::datetime(\"{name}\", \"{label}\").sortable()");
+            let field = format!("Field::datetime(\"{name}\").sortable()");
             timestamps.push(field);
             continue;
         } else if ty == "String" && column.long_text {
-            format!("Field::textarea(\"{name}\", \"{label}\"){required}")
+            format!("Field::textarea(\"{name}\")")
         } else if ty == "String" {
             let extra = if searchable {
                 ""
@@ -128,14 +126,11 @@ fn generate(
                 ".searchable().sortable()"
             };
             searchable = true;
-            format!("Field::text(\"{name}\", \"{label}\"){required}{extra}")
+            format!("Field::text(\"{name}\"){extra}")
         } else if ty == "bool" {
-            format!("Field::boolean(\"{name}\", \"{label}\")")
+            format!("Field::boolean(\"{name}\")")
         } else if let (true, Some((resource, display))) = (is_integer(ty), target(name)) {
-            let label = humanize(name.trim_end_matches("_id"));
-            format!(
-                "Field::belongs_to(\"{name}\", \"{label}\", \"{resource}\", \"{display}\"){required}"
-            )
+            format!("Field::belongs_to(\"{name}\", \"{resource}\", \"{display}\")")
         } else if is_integer(ty) || ty == "f32" || ty == "f64" {
             if name.ends_with("_id") {
                 notes.push(format!(
@@ -143,7 +138,7 @@ fn generate(
                      and use Field::belongs_to"
                 ));
             }
-            format!("Field::number(\"{name}\", \"{label}\"){required}.sortable()")
+            format!("Field::number(\"{name}\").sortable()")
         } else {
             notes.push(format!(
                 "left out `{name}`: {} isn't supported yet",
@@ -240,12 +235,12 @@ mod tests {
             (c == "category_id").then(|| ("categories".into(), "name".into()))
         });
         for expected in [
-            r#"Field::text("name", "Name").required().searchable().sortable()"#,
-            r#"Field::number("price", "Price").required().sortable()"#,
-            r#"Field::textarea("description", "Description"))"#,
-            r#"Field::boolean("in_stock", "In stock")"#,
-            r#"Field::belongs_to("category_id", "Category", "categories", "name")"#,
-            r#"Field::datetime("created_at", "Created at").sortable()"#,
+            r#"Field::text("name").searchable().sortable()"#,
+            r#"Field::number("price").sortable()"#,
+            r#"Field::textarea("description"))"#,
+            r#"Field::boolean("in_stock")"#,
+            r#"Field::belongs_to("category_id", "categories", "name")"#,
+            r#"Field::datetime("created_at").sortable()"#,
         ] {
             assert!(out.code.contains(expected), "{expected}\n{}", out.code);
         }

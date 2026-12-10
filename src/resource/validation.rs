@@ -25,7 +25,10 @@ impl Resource {
             .filter(|f| !f.readonly && (!partial || input.contains_key(&f.key)));
         for field in wanted {
             let nullable = self.repo.nullable(&field.key).unwrap_or(false);
-            match field.coerce(input.get(&field.key), nullable) {
+            let value = field
+                .coerce(input.get(&field.key), nullable)
+                .and_then(|value| fits(value, self.repo.integer_range(&field.key)));
+            match value {
                 Ok(value) => {
                     clean.insert(field.key.clone(), value);
                 }
@@ -41,6 +44,21 @@ impl Resource {
         } else {
             Err(errors)
         }
+    }
+}
+
+/// Reject numbers an integer column can't hold: fractions and overflows.
+fn fits(value: Value, range: Option<(i128, i128)>) -> Result<Value, &'static str> {
+    let (Some((min, max)), Value::Number(n)) = (range, &value) else {
+        return Ok(value);
+    };
+    let whole = n
+        .as_i64()
+        .map(i128::from)
+        .or_else(|| n.as_u64().map(i128::from));
+    match whole {
+        Some(n) if (min..=max).contains(&n) => Ok(value),
+        _ => Err("errors.invalid"),
     }
 }
 
@@ -102,7 +120,7 @@ mod tests {
 
     #[test]
     fn an_untouched_checkbox_is_false() {
-        let field = Field::boolean("active", "Active");
+        let field = Field::boolean("active");
         assert_eq!(field.coerce(None, false), Ok(Value::Bool(false)));
         assert_eq!(field.coerce(None, true), Ok(Value::Null));
     }

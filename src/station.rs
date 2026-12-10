@@ -1,8 +1,14 @@
-use std::{collections::HashMap, future::Future, path::Path, pin::Pin, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    future::Future,
+    path::Path,
+    pin::Pin,
+    sync::Arc,
+};
 
 use loco_rs::{app::AppContext, Error, Result};
 
-use crate::{i18n, web, Resource};
+use crate::{i18n, resource::relations, web, Resource};
 
 type Authorize =
     Box<dyn Fn(AppContext, String) -> Pin<Box<dyn Future<Output = bool> + Send>> + Send + Sync>;
@@ -69,8 +75,9 @@ impl Station {
 
     /// Add the panel's routes under `/admin`.
     ///
-    /// Fails if a field names a column its table doesn't have, or a
-    /// `belongs_to` field names a resource that isn't registered.
+    /// Fails if two resources share a name, a field names a column its table
+    /// doesn't have, a `belongs_to` field names a resource that isn't
+    /// registered, or a `has_many` has no matching `belongs_to`.
     pub fn mount(mut self, router: axum::Router, ctx: &AppContext) -> Result<axum::Router> {
         self.check_declarations()?;
         for locale in &self.locales {
@@ -82,7 +89,14 @@ impl Station {
 
     /// Catch typos at boot rather than on first use.
     fn check_declarations(&self) -> Result<()> {
+        let mut names = HashSet::new();
         for resource in &self.resources {
+            if !names.insert(&resource.name) {
+                return Err(Error::Message(format!(
+                    "admin resource `{}` is registered twice",
+                    resource.name
+                )));
+            }
             let columns = std::iter::once("id").chain(resource.fields.iter().map(|f| &*f.key));
             for column in columns {
                 if resource.repo.nullable(column).is_none() {
@@ -100,6 +114,20 @@ impl Station {
                     return Err(Error::Message(format!(
                         "admin resource `{}`: no resource `{}` with column `{}`",
                         resource.name, target.resource, target.display
+                    )));
+                }
+            }
+            for many in &resource.has_many {
+                let matched = relations::find(&self.resources, &many.resource).is_some_and(|r| {
+                    r.fields.iter().any(|f| {
+                        f.key == many.key && relations::points_at(&self.resources, f, resource)
+                    })
+                });
+                if !matched {
+                    return Err(Error::Message(format!(
+                        "admin resource `{}`: `has_many` needs resource `{}` with a \
+                         `belongs_to` field `{}` pointing back",
+                        resource.name, many.resource, many.key
                     )));
                 }
             }

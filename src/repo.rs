@@ -5,9 +5,9 @@ use std::{marker::PhantomData, str::FromStr};
 
 use async_trait::async_trait;
 use sea_orm::{
-    ActiveModelBehavior, ActiveModelTrait, ActiveValue, ColumnTrait, ColumnType, Condition,
-    DatabaseConnection, DbErr, EntityTrait, IntoActiveModel, Iterable, Order, PaginatorTrait,
-    QueryFilter, QueryOrder, QuerySelect, TryIntoModel,
+    sea_query::LikeExpr, ActiveModelBehavior, ActiveModelTrait, ActiveValue, ColumnTrait,
+    ColumnType, Condition, DatabaseConnection, DbErr, EntityTrait, IntoActiveModel, Iterable,
+    Order, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, TryIntoModel,
 };
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::{Map, Value};
@@ -19,12 +19,17 @@ pub(crate) struct Query {
     pub search: Option<(String, Vec<String>)>,
     /// Column and whether it's descending.
     pub sort: (String, bool),
+    /// Only rows where this column equals this value.
+    pub filter: Option<(String, i64)>,
 }
 
 #[async_trait]
 pub(crate) trait Repo: Send + Sync {
     /// `None` when the entity has no such column, else whether it's nullable.
     fn nullable(&self, column: &str) -> Option<bool>;
+    fn table(&self) -> String;
+    /// The smallest and largest value of an integer column, else `None`.
+    fn integer_range(&self, column: &str) -> Option<(i128, i128)>;
     async fn list(&self, db: &DatabaseConnection, query: Query)
         -> Result<(Vec<Value>, u64), DbErr>;
     async fn find(&self, db: &DatabaseConnection, id: i64) -> Result<Option<Value>, DbErr>;
@@ -116,16 +121,46 @@ where
         E::Column::from_str(name).ok().map(|c| c.def().is_null())
     }
 
+    fn table(&self) -> String {
+        E::default().table_name().to_string()
+    }
+
+    fn integer_range(&self, name: &str) -> Option<(i128, i128)> {
+        let column = E::Column::from_str(name).ok()?;
+        let range = match column.def().get_column_type() {
+            ColumnType::TinyInteger => (i8::MIN.into(), i8::MAX.into()),
+            ColumnType::SmallInteger => (i16::MIN.into(), i16::MAX.into()),
+            ColumnType::Integer => (i32::MIN.into(), i32::MAX.into()),
+            ColumnType::BigInteger => (i64::MIN.into(), i64::MAX.into()),
+            ColumnType::TinyUnsigned => (0, u8::MAX.into()),
+            ColumnType::SmallUnsigned => (0, u16::MAX.into()),
+            ColumnType::Unsigned => (0, u32::MAX.into()),
+            ColumnType::BigUnsigned => (0, u64::MAX.into()),
+            _ => return None,
+        };
+        Some(range)
+    }
+
     async fn list(
         &self,
         db: &DatabaseConnection,
         query: Query,
     ) -> Result<(Vec<Value>, u64), DbErr> {
         let mut select = E::find();
+        if let Some((name, value)) = &query.filter {
+            select = select.filter(column::<E>(name)?.eq(*value));
+        }
         if let Some((text, columns)) = &query.search {
+            // `%` and `_` mean themselves, not "anything".
+            let escaped = text
+                .replace('\\', "\\\\")
+                .replace('%', "\\%")
+                .replace('_', "\\_");
+            let pattern = format!("%{escaped}%");
             let mut any = Condition::any();
             for name in columns {
-                any = any.add(column::<E>(name)?.contains(text.as_str()));
+                let like = LikeExpr::new(pattern.as_str()).escape('\\');
+                any = any.add(column::<E>(name)?.like(like));
             }
             select = select.filter(any);
         }
@@ -133,7 +168,9 @@ where
         let (sort, descending) = &query.sort;
         let order = if *descending { Order::Desc } else { Order::Asc };
         let models = select
-            .order_by(column::<E>(sort)?, order)
+            .order_by(column::<E>(sort)?, order.clone())
+            // Equal values need a fixed order, or pages overlap.
+            .order_by(column::<E>("id")?, order)
             .offset((query.page - 1).saturating_mul(query.per_page))
             .limit(query.per_page)
             .all(db)

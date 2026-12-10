@@ -2,10 +2,11 @@ import { useEffect, useState } from 'react';
 import { endpoint, request, type Resource, type Row } from './api';
 import { Value } from './fields';
 import { t } from './i18n';
+import List from './List';
 
-type Props = { resource: Resource; id: string; onError: (e: unknown) => void };
+type Props = { resource: Resource; resources: Resource[]; id: string; onError: (e: unknown) => void };
 
-export default function Show({ resource, id, onError }: Props) {
+export default function Show({ resource, resources, id, onError }: Props) {
   const [row, setRow] = useState<Row>();
   const base = `#/${resource.name}`;
 
@@ -42,6 +43,21 @@ export default function Show({ resource, id, onError }: Props) {
           ))}
         </dl>
       )}
+      {row &&
+        resource.has_many.map(({ resource: name, key }) => {
+          const child = resources.find((r) => r.name === name);
+          return (
+            child && (
+              <section key={`${name}.${key}`} className="mt-8">
+                <List
+                  resource={child}
+                  related={{ url: `${endpoint(resource, id)}/has_many/${name}/${key}`, key }}
+                  onError={onError}
+                />
+              </section>
+            )
+          );
+        })}
     </>
   );
 }

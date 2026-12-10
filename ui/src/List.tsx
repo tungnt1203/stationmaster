@@ -3,15 +3,21 @@ import { endpoint, type List as Page, request, type Resource, type Row } from '.
 import { Value } from './fields';
 import { t } from './i18n';
 
-type Props = { resource: Resource; onError: (e: unknown) => void };
+type Props = {
+  resource: Resource;
+  onError: (e: unknown) => void;
+  /** Set when listing the rows that point at a record, on that record's page. */
+  related?: { url: string; key: string };
+};
 
-export default function List({ resource, onError }: Props) {
+export default function List({ resource, onError, related }: Props) {
   const [data, setData] = useState<Page>();
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState({ q: '', page: 1, sort: '', dir: 'asc' });
   const [version, setVersion] = useState(0);
 
-  const columns = resource.fields.filter((f) => f.on_index);
+  // The foreign key would repeat the same record on every row.
+  const columns = resource.fields.filter((f) => f.on_index && f.key !== related?.key);
   const searchable = resource.fields.some((f) => f.searchable);
   const base = `#/${resource.name}`;
 
@@ -28,7 +34,7 @@ export default function List({ resource, onError }: Props) {
     // A slower, older response must not overwrite a newer one.
     let stale = false;
     const params = new URLSearchParams({ ...query, page: String(query.page) });
-    request<Page>(`${endpoint(resource)}?${params}`)
+    request<Page>(`${related?.url ?? endpoint(resource)}?${params}`)
       .then((next) => {
         if (stale) return;
         if (next.rows.length === 0 && next.page > 1) {
@@ -56,8 +62,14 @@ export default function List({ resource, onError }: Props) {
   return (
     <>
       <div className="mb-4 flex items-center justify-between gap-4">
-        <h1 className="text-2xl font-semibold">{resource.label}</h1>
-        <a href={`${base}/new`} className="btn-primary">{t('actions.new')}</a>
+        {related ? (
+          <h2 className="text-lg font-semibold">{resource.label}</h2>
+        ) : (
+          <>
+            <h1 className="text-2xl font-semibold">{resource.label}</h1>
+            <a href={`${base}/new`} className="btn-primary">{t('actions.new')}</a>
+          </>
+        )}
       </div>
 
       <div className="card">
