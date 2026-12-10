@@ -1,0 +1,437 @@
+//! The panel through its HTTP API, against an in-memory SQLite database.
+
+use axum::{
+    body::{to_bytes, Body},
+    http::{Request, StatusCode},
+    Router,
+};
+use loco_rs::{app::AppContext, auth::jwt::JWT, tests_cfg::app::get_app_context};
+use sea_orm::{ConnectOptions, ConnectionTrait, Database, DbBackend, Schema};
+use serde_json::{json, Value};
+use stationmaster::{Field, Resource, Station};
+use tower::ServiceExt;
+
+mod categories {
+    use sea_orm::entity::prelude::*;
+    use serde::{Deserialize, Serialize};
+
+    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel, Serialize, Deserialize)]
+    #[sea_orm(table_name = "categories")]
+    pub struct Model {
+        #[sea_orm(primary_key)]
+        pub id: i64,
+        pub name: String,
+    }
+
+    #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
+    pub enum Relation {}
+
+    impl ActiveModelBehavior for ActiveModel {}
+}
+
+mod products {
+    use sea_orm::entity::prelude::*;
+    use serde::{Deserialize, Serialize};
+
+    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel, Serialize, Deserialize)]
+    #[sea_orm(table_name = "products")]
+    pub struct Model {
+        #[sea_orm(primary_key)]
+        pub id: i64,
+        pub name: String,
+        pub price: i64,
+        pub status: String,
+        pub description: Option<String>,
+        pub category_id: Option<i64>,
+        // Filled in by the database, like Loco's timestamps.
+        #[sea_orm(default_expr = "Expr::current_timestamp()")]
+        pub created_at: DateTimeWithTimeZone,
+    }
+
+    #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
+    pub enum Relation {}
+
+    impl ActiveModelBehavior for ActiveModel {}
+}
+
+// Loco expects the secret to be base64.
+const SECRET: &str = "dGVzdHNlY3JldHRlc3RzZWNyZXQ=";
+const PRODUCTS: &str = "/admin/api/resources/products";
+const CATEGORIES: &str = "/admin/api/resources/categories";
+
+fn products_resource() -> Resource {
+    Resource::new::<products::Entity, products::ActiveModel>("products", "Products")
+        .field(
+            Field::text("name", "Name")
+                .required()
+                .searchable()
+                .sortable(),
+        )
+        .field(Field::number("price", "Price").required().sortable())
+        .field(Field::select(
+            "status",
+            "Status",
+            &[("draft", "Draft"), ("published", "Published")],
+        ))
+        .field(Field::textarea("description", "Description"))
+        .field(Field::belongs_to(
+            "category_id",
+            "Category",
+            "categories",
+            "name",
+        ))
+        .field(Field::datetime("created_at", "Created"))
+}
+
+fn categories_resource() -> Resource {
+    Resource::new::<categories::Entity, categories::ActiveModel>("categories", "Categories")
+        .field(Field::text("name", "Name").required())
+}
+
+fn station() -> Station {
+    Station::new("Test")
+        .locales(&["en", "vi"])
+        .resource(products_resource())
+        .resource(categories_resource())
+        .authorize(|_, pid| async move { pid == "admin" })
+}
+
+async fn context() -> AppContext {
+    let mut options = ConnectOptions::new("sqlite::memory:");
+    // Every connection to `:memory:` is a separate database.
+    options.max_connections(1);
+    let db = Database::connect(options).await.unwrap();
+    let schema = Schema::new(DbBackend::Sqlite);
+    db.execute(&schema.create_table_from_entity(categories::Entity))
+        .await
+        .unwrap();
+    db.execute(&schema.create_table_from_entity(products::Entity))
+        .await
+        .unwrap();
+
+    let mut ctx = get_app_context().await;
+    ctx.db = db;
+    ctx.config.auth = Some(
+        serde_json::from_value(json!({ "jwt": { "secret": SECRET, "expiration": 3600 } })).unwrap(),
+    );
+    ctx
+}
+
+struct App {
+    router: Router,
+}
+
+impl App {
+    async fn new() -> Self {
+        let ctx = context().await;
+        Self {
+            router: station().mount(Router::new(), &ctx).unwrap(),
+        }
+    }
+
+    async fn send(
+        &self,
+        method: &str,
+        url: &str,
+        user: Option<&str>,
+        body: Option<Value>,
+        locale: Option<&str>,
+    ) -> (StatusCode, Value) {
+        let mut request = Request::builder()
+            .method(method)
+            .uri(url)
+            .header("content-type", "application/json");
+        if let Some(user) = user {
+            let token = JWT::new(SECRET)
+                .generate_token(3600, user.to_string(), serde_json::Map::new())
+                .unwrap();
+            request = request.header("authorization", format!("Bearer {token}"));
+        }
+        if let Some(locale) = locale {
+            request = request.header("x-locale", locale);
+        }
+        let body = body.map_or_else(Body::empty, |b| Body::from(b.to_string()));
+        let response = self
+            .router
+            .clone()
+            .oneshot(request.body(body).unwrap())
+            .await
+            .unwrap();
+        let status = response.status();
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let json = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+        (status, json)
+    }
+
+    async fn get(&self, url: &str) -> (StatusCode, Value) {
+        self.send("GET", url, Some("admin"), None, None).await
+    }
+
+    async fn post(&self, url: &str, body: Value) -> (StatusCode, Value) {
+        self.send("POST", url, Some("admin"), Some(body), None)
+            .await
+    }
+
+    async fn put(&self, url: &str, body: Value) -> (StatusCode, Value) {
+        self.send("PUT", url, Some("admin"), Some(body), None).await
+    }
+
+    async fn delete(&self, url: &str) -> (StatusCode, Value) {
+        self.send("DELETE", url, Some("admin"), None, None).await
+    }
+
+    /// Create a product and return its id.
+    async fn product(&self, name: &str, price: i64) -> i64 {
+        let (status, row) = self
+            .post(
+                PRODUCTS,
+                json!({ "name": name, "price": price, "status": "draft" }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{row}");
+        row["id"].as_i64().unwrap()
+    }
+}
+
+fn names(list: &Value) -> Vec<&str> {
+    list["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["name"].as_str().unwrap())
+        .collect()
+}
+
+#[tokio::test]
+async fn only_admins_get_in() {
+    let app = App::new().await;
+    for (method, url) in [
+        ("GET", "/admin/api/meta"),
+        ("GET", PRODUCTS),
+        ("POST", PRODUCTS),
+        ("GET", "/admin/api/resources/products/1"),
+        ("PUT", "/admin/api/resources/products/1"),
+        ("DELETE", "/admin/api/resources/products/1"),
+        ("GET", "/admin/api/resources/products/options/category_id"),
+    ] {
+        let body = Some(json!({}));
+        let (status, _) = app.send(method, url, None, body.clone(), None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{method} {url}");
+        let (status, _) = app.send(method, url, Some("guest"), body, None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{method} {url}");
+    }
+}
+
+#[tokio::test]
+async fn nobody_gets_in_without_an_authorize_rule() {
+    let ctx = context().await;
+    let router = Station::new("Test")
+        .resource(categories_resource())
+        .mount(Router::new(), &ctx)
+        .unwrap();
+    let app = App { router };
+    let (status, _) = app.get(CATEGORIES).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn creates_reads_updates_and_deletes() {
+    let app = App::new().await;
+
+    let (status, created) = app
+        .post(
+            PRODUCTS,
+            // The form sends numbers as strings.
+            json!({ "name": "Mouse", "price": "250", "status": "draft", "description": "" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    assert_eq!(created["price"], 250);
+    assert_eq!(created["description"], Value::Null);
+    assert!(created["created_at"].is_string());
+    let url = format!("{PRODUCTS}/{}", created["id"]);
+
+    let (status, row) = app.get(&url).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(row["name"], "Mouse");
+
+    let (status, updated) = app
+        .put(
+            &url,
+            json!({ "name": "Trackball", "price": 300, "status": "published" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{updated}");
+    assert_eq!(updated["name"], "Trackball");
+    assert_eq!(updated["status"], "published");
+    assert_eq!(updated["created_at"], row["created_at"]);
+
+    assert_eq!(app.delete(&url).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(app.get(&url).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(app.delete(&url).await.0, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn ignores_fields_the_client_may_not_set() {
+    let app = App::new().await;
+    let (status, row) = app
+        .post(
+            PRODUCTS,
+            json!({
+                "id": 999,
+                "name": "Mouse",
+                "price": 1,
+                "status": "draft",
+                "created_at": "2000-01-01T00:00:00Z",
+                "nonsense": true,
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{row}");
+    assert_ne!(row["id"], 999);
+    assert!(!row["created_at"].as_str().unwrap().starts_with("2000"));
+}
+
+#[tokio::test]
+async fn reports_every_invalid_field_and_saves_nothing() {
+    let app = App::new().await;
+    let (status, body) = app
+        .post(
+            PRODUCTS,
+            json!({ "name": "  ", "price": "abc", "status": "gone" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["errors"]["name"], "Name can't be blank");
+    assert_eq!(body["errors"]["price"], "Price is invalid");
+    assert_eq!(body["errors"]["status"], "Status is invalid");
+    assert_eq!(app.get(PRODUCTS).await.1["total"], 0);
+}
+
+#[tokio::test]
+async fn a_rejected_update_changes_nothing() {
+    let app = App::new().await;
+    let url = format!("{PRODUCTS}/{}", app.product("Mouse", 1).await);
+    let (status, _) = app
+        .put(&url, json!({ "name": "", "price": 2, "status": "draft" }))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let row = app.get(&url).await.1;
+    assert_eq!((&row["name"], &row["price"]), (&json!("Mouse"), &json!(1)));
+}
+
+#[tokio::test]
+async fn searches_sorts_and_paginates() {
+    let app = App::new().await;
+    for i in 1..=25 {
+        app.product(&format!("Item {i:02}"), 100 - i).await;
+    }
+
+    // Newest first, 20 to a page.
+    let (_, first) = app.get(PRODUCTS).await;
+    assert_eq!(first["total"], 25);
+    assert_eq!(first["total_pages"], 2);
+    assert_eq!(names(&first).len(), 20);
+    assert_eq!(names(&first)[0], "Item 25");
+    let (_, second) = app.get(&format!("{PRODUCTS}?page=2")).await;
+    assert_eq!(names(&second).len(), 5);
+
+    let (_, cheapest) = app.get(&format!("{PRODUCTS}?sort=price&dir=asc")).await;
+    assert_eq!(names(&cheapest)[0], "Item 25");
+    let (_, dearest) = app.get(&format!("{PRODUCTS}?sort=price&dir=desc")).await;
+    assert_eq!(names(&dearest)[0], "Item 01");
+
+    let (_, found) = app.get(&format!("{PRODUCTS}?q=Item%200")).await;
+    assert_eq!(found["total"], 9);
+
+    // Columns not marked sortable, or not real, are ignored.
+    for sort in ["status", "nope"] {
+        let (status, list) = app.get(&format!("{PRODUCTS}?sort={sort}")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(names(&list)[0], "Item 25");
+    }
+
+    // A silly page number is an empty page, not a crash.
+    let (status, far) = app
+        .get(&format!("{PRODUCTS}?page=18446744073709551615"))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{far}");
+}
+
+#[tokio::test]
+async fn belongs_to_names_checks_and_protects_the_target() {
+    let app = App::new().await;
+    let (_, category) = app.post(CATEGORIES, json!({ "name": "Accessories" })).await;
+    let category_url = format!("{CATEGORIES}/{}", category["id"]);
+
+    let (_, choices) = app.get(&format!("{PRODUCTS}/options/category_id")).await;
+    assert_eq!(
+        choices,
+        json!([{ "id": category["id"], "label": "Accessories" }])
+    );
+
+    let mut product = json!({ "name": "Mouse", "price": 1, "status": "draft", "category_id": 999 });
+    let (status, body) = app.post(PRODUCTS, product.clone()).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["errors"]["category_id"], "Category doesn't exist");
+
+    product["category_id"] = category["id"].clone();
+    let (status, created) = app.post(PRODUCTS, product).await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+
+    let (_, list) = app.get(PRODUCTS).await;
+    assert_eq!(list["rows"][0]["_labels"]["category_id"], "Accessories");
+
+    let (status, body) = app.delete(&category_url).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(
+        body["message"],
+        "Can't delete: used by 1 items in \"Products\""
+    );
+
+    app.delete(&format!("{PRODUCTS}/{}", created["id"])).await;
+    assert_eq!(app.delete(&category_url).await.0, StatusCode::NO_CONTENT);
+}
+
+#[tokio::test]
+async fn answers_in_the_requested_language() {
+    let app = App::new().await;
+    let blank = Some(json!({}));
+    let (_, body) = app
+        .send("POST", CATEGORIES, Some("admin"), blank, Some("vi"))
+        .await;
+    assert_eq!(body["errors"]["name"], "Name không được để trống");
+
+    let (_, body) = app
+        .send("GET", "/admin/api/locale", None, None, Some("fr"))
+        .await;
+    assert_eq!(body["locale"], "en", "unsupported falls back to default");
+}
+
+#[tokio::test]
+async fn unknown_resources_are_not_found() {
+    let app = App::new().await;
+    assert_eq!(
+        app.get("/admin/api/resources/users").await.0,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
+async fn serves_the_interface_without_a_token() {
+    let app = App::new().await;
+    let (status, _) = app.send("GET", "/admin", None, None, None).await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn refuses_to_mount_a_wrong_declaration() {
+    let ctx = context().await;
+    let bad_column =
+        Station::new("Test").resource(categories_resource().field(Field::text("colour", "Colour")));
+    assert!(bad_column.mount(Router::new(), &ctx).is_err());
+
+    // `products` points at `categories`, which isn't registered here.
+    let missing_target = Station::new("Test").resource(products_resource());
+    assert!(missing_target.mount(Router::new(), &ctx).is_err());
+}

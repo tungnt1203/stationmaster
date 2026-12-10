@@ -22,6 +22,8 @@ use crate::{
 static UI: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/ui/dist");
 
 const PER_PAGE: u64 = 20;
+/// Keeps the row offset within what the database can take.
+const MAX_PAGE: u64 = 1_000_000_000;
 
 #[derive(Clone)]
 pub(crate) struct StationState {
@@ -270,7 +272,7 @@ async fn list(
         .get("page")
         .and_then(|p| p.parse().ok())
         .unwrap_or(1)
-        .max(1);
+        .clamp(1, MAX_PAGE);
 
     let searchable: Vec<String> = resource
         .fields

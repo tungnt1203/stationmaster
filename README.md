@@ -89,6 +89,12 @@ fall back to English.
 `has_many`, filters, custom actions, file uploads, dashboards, per-resource
 permissions.
 
+## Tests
+
+```sh
+cargo test
+```
+
 ## Working on the interface
 
 `ui/dist` is committed and embedded in the crate. After editing `ui/src`:
