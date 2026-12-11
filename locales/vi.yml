@@ -87,6 +87,7 @@ errors:
   database: Lỗi cơ sở dữ liệu
   storage: Không truy cập được kho lưu file
   not_a_picture: Ảnh phải là PNG, JPEG, GIF hoặc WebP
+  outside_rows: "Không lưu được: sau khi lưu bạn sẽ không còn thấy bản ghi này"
   not_found: Không tìm thấy
   card_failed: Không tải được thẻ này
   bad_selection: Hãy chọn từ 1 đến 500 mục

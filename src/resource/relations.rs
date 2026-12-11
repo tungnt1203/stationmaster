@@ -1,17 +1,25 @@
 //! Foreign keys: naming what they point to, keeping them valid, and following
 //! them backwards.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use sea_orm::{DatabaseConnection, DatabaseTransaction, DbErr};
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 
-use super::{Field, Resource, Target};
+use super::{Field, Resource, Rows, Target};
 use crate::i18n::Messages;
 
 /// Most choices a `belongs_to` dropdown offers.
 const MAX_CHOICES: u64 = 500;
+
+/// For each resource a record points to, by name, the rows the user may reach.
+pub(crate) type Targets<'a> = HashMap<&'a str, Rows>;
+
+fn reachable<'a>(targets: &'a Targets, name: &str) -> &'a Rows {
+    // Everything pointed at is listed; if not, give away nothing.
+    targets.get(name).unwrap_or(&Rows::None)
+}
 
 /// The rows of another resource that point back at a record.
 #[derive(Clone, Debug, Serialize)]
@@ -38,11 +46,12 @@ pub(crate) async fn choices(
     db: &DatabaseConnection,
     resources: &[Resource],
     target: &Target,
+    reach: &Rows,
 ) -> Result<Vec<Value>, DbErr> {
     let Some(other) = find(resources, &target.resource) else {
         return Ok(Vec::new());
     };
-    let rows = other.repo.pick(db, None, MAX_CHOICES).await?;
+    let rows = other.repo.pick(db, None, MAX_CHOICES, reach).await?;
     Ok(rows
         .iter()
         .map(|row| json!({ "id": row["id"], "label": row[&target.display] }))
@@ -87,19 +96,24 @@ fn ids_in(value: &Value) -> Vec<i64> {
 }
 
 /// Give each row a `_labels` object naming what its foreign keys point to,
-/// leaving out targets in `hidden`.
+/// leaving out targets in `hidden`. Links to rows the user can't reach are
+/// taken off many-to-many fields.
 pub(crate) async fn add_labels(
     db: &DatabaseConnection,
     resources: &[Resource],
     owner: &Resource,
     hidden: &HashSet<&str>,
+    targets: &Targets<'_>,
     rows: &mut [Value],
 ) -> Result<(), DbErr> {
     for field in &owner.fields {
         let Some(target) = &field.target else {
             continue;
         };
-        if hidden.contains(target.resource.as_str()) {
+        let reach = reachable(targets, &target.resource);
+        let unlimited = matches!(reach, Rows::All);
+        let hidden = hidden.contains(target.resource.as_str());
+        if hidden && (unlimited || field.link.is_none()) {
             continue;
         }
         let Some(other) = find(resources, &target.resource) else {
@@ -112,7 +126,18 @@ pub(crate) async fn add_labels(
         ids.sort_unstable();
         ids.dedup();
         let wanted = ids.len() as u64;
-        let found = other.repo.pick(db, Some(ids), wanted).await?;
+        let found = other.repo.pick(db, Some(ids), wanted, reach).await?;
+        if field.link.is_some() && !unlimited {
+            let reached: HashSet<i64> = found.iter().filter_map(|o| o["id"].as_i64()).collect();
+            for row in rows.iter_mut() {
+                if let Some(links) = row[&field.key].as_array_mut() {
+                    links.retain(|id| id.as_i64().is_some_and(|id| reached.contains(&id)));
+                }
+            }
+        }
+        if hidden {
+            continue;
+        }
         let label = |id: i64| {
             let hit = found.iter().find(|o| o["id"].as_i64() == Some(id))?;
             Some(hit[&target.display].clone())
@@ -137,12 +162,55 @@ pub(crate) async fn add_labels(
     Ok(())
 }
 
-/// Messages, by field, for foreign keys in `input` that point at nothing.
+/// Add back to `input` the links `before` holds that the user can't reach, so
+/// that saving the form doesn't drop what they were never shown.
+pub(crate) async fn keep_unseen(
+    db: &DatabaseConnection,
+    resources: &[Resource],
+    owner: &Resource,
+    targets: &Targets<'_>,
+    before: &Value,
+    input: &mut Map<String, Value>,
+) -> Result<(), DbErr> {
+    for field in owner.fields.iter().filter(|f| f.link.is_some()) {
+        let Some(target) = &field.target else {
+            continue;
+        };
+        let reach = reachable(targets, &target.resource);
+        let held = ids_in(&before[&field.key]);
+        let Some(other) = find(resources, &target.resource) else {
+            continue;
+        };
+        let Some(Value::Array(links)) = input.get_mut(&field.key) else {
+            continue;
+        };
+        if matches!(reach, Rows::All) || held.is_empty() {
+            continue;
+        }
+        let wanted = held.len() as u64;
+        let seen = other
+            .repo
+            .pick(db, Some(held.clone()), wanted, reach)
+            .await?;
+        for id in held {
+            let unseen = !seen.iter().any(|row| row["id"].as_i64() == Some(id));
+            if unseen && !links.iter().any(|link| link.as_i64() == Some(id)) {
+                links.push(id.into());
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Messages, by field, for foreign keys in `input` that point at nothing the
+/// user can reach. What the record already pointed at `before` may stay.
 pub(crate) async fn missing_references(
     db: &DatabaseConnection,
     resources: &[Resource],
     owner: &Resource,
     input: &Map<String, Value>,
+    targets: &Targets<'_>,
+    before: Option<&Value>,
     messages: &Messages,
 ) -> Result<Map<String, Value>, DbErr> {
     let mut errors = Map::new();
@@ -150,7 +218,12 @@ pub(crate) async fn missing_references(
         let (Some(target), Some(value)) = (&field.target, input.get(&field.key)) else {
             continue;
         };
-        let ids = ids_in(value);
+        let reach = reachable(targets, &target.resource);
+        let mut ids = ids_in(value);
+        if let (Some(before), false) = (before, matches!(reach, Rows::All)) {
+            let held = ids_in(&before[&field.key]);
+            ids.retain(|id| !held.contains(id));
+        }
         let Some(other) = find(resources, &target.resource) else {
             continue;
         };
@@ -158,7 +231,13 @@ pub(crate) async fn missing_references(
             continue;
         }
         let wanted = ids.len();
-        if other.repo.pick(db, Some(ids), MAX_CHOICES).await?.len() < wanted {
+        if other
+            .repo
+            .pick(db, Some(ids), MAX_CHOICES, reach)
+            .await?
+            .len()
+            < wanted
+        {
             let label = messages.field_label(owner, field);
             let message = messages.t("errors.missing_reference", &[("field", &label)]);
             errors.insert(field.key.clone(), message.into());

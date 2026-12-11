@@ -87,6 +87,7 @@ errors:
   database: Database error
   storage: Couldn't reach file storage
   not_a_picture: Pictures must be PNG, JPEG, GIF or WebP
+  outside_rows: "Not saved: you wouldn't be able to see this record afterwards"
   not_found: Not found
   card_failed: Couldn't load this card
   bad_selection: Choose between 1 and 500 items
