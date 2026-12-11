@@ -76,7 +76,9 @@ pub(super) async fn related(
         .await?
         .ok_or(Error::NotFound)?;
     let mut query = list_query(&admin.lang, child, &params)?;
-    query.filters.push((key, id.into()));
+    query
+        .filters
+        .push((key, crate::repo::Filter::Equals(id.into())));
     page_of(&admin, &state, child, query).await
 }
 

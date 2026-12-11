@@ -27,6 +27,8 @@ login:
 list:
   search: Search
   all: All
+  from: From
+  to: To
   empty: Nothing here yet.
   selected: "%{count} selected"
   select_all: Select all

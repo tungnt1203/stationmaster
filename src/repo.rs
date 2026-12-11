@@ -5,9 +5,10 @@ use std::{marker::PhantomData, str::FromStr};
 
 use async_trait::async_trait;
 use sea_orm::{
-    sea_query::LikeExpr, ActiveModelBehavior, ActiveModelTrait, ActiveValue, ColumnTrait,
-    ColumnType, Condition, DatabaseConnection, DbErr, EntityTrait, IntoActiveModel, Iterable,
-    Order, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, TransactionTrait, TryIntoModel,
+    sea_query::{Expr, ExprTrait, Func, LikeExpr},
+    ActiveModelBehavior, ActiveModelTrait, ActiveValue, ColumnTrait, ColumnType, Condition,
+    DatabaseBackend, DatabaseConnection, DbErr, EntityTrait, IntoActiveModel, Iterable, Order,
+    PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, TransactionTrait, TryIntoModel,
 };
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::{Map, Value};
@@ -19,10 +20,19 @@ pub(crate) struct Query {
     pub search: Option<(String, Vec<String>)>,
     /// Column and whether it's descending.
     pub sort: (String, bool),
-    /// Only rows where every one of these columns equals its value.
-    pub filters: Vec<(String, sea_orm::Value)>,
+    /// Only rows where every one of these columns passes.
+    pub filters: Vec<(String, Filter)>,
     /// A further condition every row must meet.
     pub scope: Option<Condition>,
+}
+
+/// What a filtered column has to satisfy.
+pub(crate) enum Filter {
+    Equals(sea_orm::Value),
+    /// At least this, written the way the column's JSON is.
+    From(Value),
+    /// At most this.
+    To(Value),
 }
 
 #[async_trait]
@@ -111,6 +121,48 @@ where
         .collect())
 }
 
+/// `column >= bound`, or `<=` when `upper`.
+fn compare<E, A>(
+    backend: DatabaseBackend,
+    column: E::Column,
+    bound: &Value,
+    upper: bool,
+) -> Result<Expr, DbErr>
+where
+    E: EntityTrait,
+    E::Model: Serialize + DeserializeOwned + IntoActiveModel<A>,
+    A: ActiveModelTrait<Entity = E> + TryIntoModel<E::Model>,
+{
+    let mut input = Map::new();
+    input.insert(column.json_key().to_string(), bound.clone());
+    let (_, value) = values::<E, A>(input)?
+        .pop()
+        .ok_or_else(|| DbErr::Custom("filter on an unknown column".into()))?;
+    let time = matches!(
+        column.def().get_column_type(),
+        ColumnType::TimestampWithTimeZone | ColumnType::DateTime | ColumnType::Timestamp
+    );
+    let (left, right) = if time && backend == DatabaseBackend::Sqlite {
+        // SQLite keeps times as text, in more than one format: compare them as
+        // times.
+        let datetime = |e: Expr| Expr::from(Func::cust("datetime").arg(e));
+        (
+            datetime(Expr::col(column.as_column_ref())),
+            datetime(Expr::val(value)),
+        )
+    } else {
+        (
+            Expr::col(column.as_column_ref()),
+            column.save_as(Expr::val(value)),
+        )
+    };
+    Ok(if upper {
+        left.lte(right)
+    } else {
+        left.gte(right)
+    })
+}
+
 #[async_trait]
 impl<E, A> Repo for SeaRepo<E, A>
 where
@@ -149,8 +201,14 @@ where
         query: Query,
     ) -> Result<(Vec<Value>, u64), DbErr> {
         let mut select = E::find();
-        for (name, value) in &query.filters {
-            select = select.filter(column::<E>(name)?.eq(value.clone()));
+        for (name, filter) in &query.filters {
+            let column = column::<E>(name)?;
+            let backend = db.get_database_backend();
+            select = select.filter(match filter {
+                Filter::Equals(value) => column.eq(value.clone()),
+                Filter::From(bound) => compare::<E, A>(backend, column, bound, false)?,
+                Filter::To(bound) => compare::<E, A>(backend, column, bound, true)?,
+            });
         }
         if let Some(scope) = &query.scope {
             select = select.filter(scope.clone());

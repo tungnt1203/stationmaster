@@ -47,7 +47,14 @@ export default function List({ resource, onError, related }: Props) {
   const params = () => {
     const all = new URLSearchParams({ ...query, page: String(query.page) });
     for (const [key, value] of Object.entries(filters)) {
-      if (value) all.set(`f.${key}`, value);
+      if (!value) continue;
+      const [column, end] = key.split('.');
+      const time = resource.fields.some((f) => f.key === column && f.kind === 'datetime');
+      // The days picked are the user's own, so send when they start and end.
+      const sent = time && end
+        ? new Date(`${value}T${end === 'to' ? '23:59:59.999' : '00:00:00'}`).toISOString()
+        : value;
+      all.set(`f.${key}`, sent);
     }
     if (scope) all.set('scope', scope);
     return all;
