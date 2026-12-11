@@ -17,6 +17,7 @@ list is done.
 - Custom actions, on one record or many, with a form if they need input
 - Record titles
 - Panels and tabs
+- Your own field components
 - Menu groups and icons
 - Dashboard with number and bar chart cards
 - Many-to-many
@@ -27,6 +28,5 @@ list is done.
 
 ## Before a release
 
-- Your own field types
 - CSV export
 - Delete uploads whose form was never saved

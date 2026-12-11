@@ -178,6 +178,45 @@ Resource::new::<Entity, ActiveModel>("products", "Products")
 Fields outside any group come first, then panels, then the tabs. Translate their
 names under `resources.products.sections.Pricing`.
 
+## Your own components
+
+When a field should look or behave differently, draw it with your own
+JavaScript. No build step, and nothing to fork:
+
+```rust
+// In the resource. The default matches what the slider starts at.
+Field::number("rating").component("stars").default(3)
+
+Station::new("My App").script(include_str!("admin.js"))
+```
+
+```js
+// admin.js
+stationmaster.field('stars', {
+  // In the list and on the record's page.
+  show(el, value) {
+    el.textContent = '★'.repeat(value);
+  },
+  // In the form. Call `onChange` with the new value.
+  edit(el, value, onChange) {
+    const input = document.createElement('input');
+    input.type = 'range';
+    input.min = 1;
+    input.max = 5;
+    input.value = value ?? 3;
+    input.oninput = () => onChange(Number(input.value));
+    el.append(input);
+  },
+});
+```
+
+Leave out `show` or `edit` to keep the built-in one. The field's kind still
+decides what may be saved, so the server checks a `number` as before. A `json`
+field's value is its text while being edited. Both also get a last argument with
+`field`, and `show` with the whole `record`. Set text with `textContent`, not
+`innerHTML`: values come from your database. The script is public, so keep
+secrets out of it.
+
 ## Menu
 
 Group resources under headings and give them an emoji:

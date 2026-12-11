@@ -72,6 +72,7 @@ pub(crate) fn router(ctx: AppContext, station: Station) -> Router {
         .route("/admin", get(assets::ui))
         .route("/admin/", get(assets::ui))
         .route("/admin/static/{*path}", get(assets::ui))
+        .route("/admin/custom.js", get(assets::custom))
         .layer(middleware::from_fn_with_state(
             state.clone(),
             error::translate,
