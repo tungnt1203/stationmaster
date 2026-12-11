@@ -29,6 +29,6 @@ mod web;
 
 pub use card::Card;
 pub use resource::{
-    Action, Choice, CustomAction, CustomFilter, Field, Kind, Resource, Rows, Target,
+    Action, Choice, CustomAction, CustomFilter, Field, Kind, Resource, Rows, Saved, Saving, Target,
 };
 pub use station::Station;

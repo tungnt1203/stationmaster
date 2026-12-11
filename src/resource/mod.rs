@@ -7,6 +7,7 @@ mod custom_filter;
 mod export;
 mod field;
 mod filter;
+mod hooks;
 mod many;
 mod password;
 mod permission;
@@ -30,6 +31,8 @@ use crate::repo::{Query, Repo, SeaRepo};
 pub use custom_action::CustomAction;
 pub use custom_filter::CustomFilter;
 pub use field::{Choice, Field, Kind, Target};
+pub(crate) use hooks::Refused;
+pub use hooks::{Saved, Saving};
 pub(crate) use many::Link;
 pub use permission::Action;
 pub(crate) use relations::HasMany;
@@ -65,6 +68,8 @@ pub struct Resource {
     rule: Option<permission::Rule>,
     /// Set by [`Resource::rows`]; `None` means every row.
     row_rule: Option<rows::RowRule>,
+    before_save: Option<hooks::BeforeSave>,
+    after_save: Option<hooks::AfterSave>,
     pub(crate) repo: Arc<dyn Repo>,
 }
 
@@ -101,6 +106,8 @@ impl Resource {
             exportable: false,
             rule: None,
             row_rule: None,
+            before_save: None,
+            after_save: None,
             repo: Arc::new(SeaRepo::<E, A>(PhantomData)),
         }
     }

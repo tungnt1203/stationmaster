@@ -13,9 +13,8 @@ custom field components, generators.
 
 ## Gaps that stop real use
 
-| Gap | Today | Avo |
-|---|---|---|
-| Set values from the signed-in user on save | Only SeaORM's `before_save`, which doesn't know the user | Controller hooks |
+None known. Row rules, searchable pickers, adding related records and save
+hooks closed the ones found.
 
 ## Gaps that limit what can be built
 

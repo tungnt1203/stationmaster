@@ -188,6 +188,7 @@ pub(super) async fn create(
     let resource = admin.resource(&state, &name, Action::Create).await?;
     let mut input = checked(&admin, &state, resource, &input, Write::Create, None).await?;
     let links = take_links(resource, &mut input);
+    let input = resource.saving(&state.ctx, &admin.pid, None, input).await?;
     let reach = admin.rows(&state, resource).await;
     let row = resource
         .repo
@@ -198,6 +199,7 @@ pub(super) async fn create(
     if let Some(id) = row["id"].as_i64() {
         history::record(&state, &admin, resource, id, "create", None).await;
     }
+    resource.saved(&state.ctx, &admin.pid, None, &row).await;
     add_labels(&admin, &state, resource, std::slice::from_mut(&mut row)).await?;
     Ok((StatusCode::CREATED, Json(resource.present(row))))
 }
@@ -242,6 +244,9 @@ async fn update(
     relations::load_links(&state.ctx.db, resource, std::slice::from_mut(&mut before)).await?;
     let mut input = checked(admin, state, resource, input, write, Some(&before)).await?;
     let links = take_links(resource, &mut input);
+    let input = resource
+        .saving(&state.ctx, &admin.pid, Some(&before), input)
+        .await?;
     // A patch with nothing to change just returns the record.
     let row = if input.is_empty() {
         resource
@@ -266,6 +271,9 @@ async fn update(
     if !changes.is_empty() {
         history::record(state, admin, resource, id, "update", Some(changes)).await;
     }
+    resource
+        .saved(&state.ctx, &admin.pid, Some(before), &row)
+        .await;
     add_labels(admin, state, resource, std::slice::from_mut(&mut row)).await?;
     Ok(Json(resource.present(row)))
 }
