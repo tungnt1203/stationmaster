@@ -260,7 +260,14 @@ function BuiltIn(props: InputProps) {
     case 'rich_text':
       return (
         <Suspense fallback={<p className="py-2 text-sm text-slate-400">{t('app.loading')}</p>}>
-          <RichEditor id={field.key} value={text} onChange={onChange} />
+          <RichEditor
+            id={field.key}
+            value={text}
+            onChange={onChange}
+            uploadUrl={field.pictures ? props.uploadUrl : undefined}
+            onBusy={props.onBusy}
+            onError={props.onError}
+          />
         </Suspense>
       );
     case 'textarea':

@@ -75,6 +75,8 @@ pub struct Field {
     pub(crate) section: Option<usize>,
     /// Set by [`Field::component`].
     pub(crate) component: Option<String>,
+    /// Set by [`Field::pictures`].
+    pub(crate) pictures: bool,
 }
 
 impl Field {
@@ -103,6 +105,7 @@ impl Field {
             link: None,
             section: None,
             component: None,
+            pictures: false,
         }
     }
 

@@ -297,11 +297,27 @@ and history show its words.
 The server keeps only that formatting, both when saving and when reading, so a
 script can't hide in the column even if something else wrote it. Links must be
 `http`, `https` or `mailto`, and open in a new tab. Saving a record through the
-panel therefore drops any other markup the column held, such as tables or
-images. Pictures can't be inserted yet.
+panel therefore drops any other markup the column held, such as tables.
 
 If your own pages print this column, clean it there too: other code may write to
 it.
+
+### Pictures
+
+```rust
+Field::rich_text("body").pictures()
+```
+
+Drop, paste or pick a PNG, JPEG, GIF or WebP of up to 10 MB. It's kept in the
+app's Loco storage (see [Files](#files) to set one up) and the HTML holds its
+address, `/admin/pictures/…`, so your own pages can show it as it is.
+
+**Anyone with that address can see the picture**, signed in or not. The address
+holds a random id and can't be guessed. Don't turn this on for text whose
+pictures must stay private.
+
+Pictures from other sites are dropped, and so are captions. A picture no text
+shows any more is deleted by `delete_unused_uploads`, like an abandoned upload.
 
 ## Menu
 

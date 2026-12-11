@@ -240,12 +240,9 @@ impl Field {
         let cleaned;
         let value = match (self.kind, value) {
             (Kind::RichText, Some(Value::String(html))) => {
-                let safe = rich_text::clean(html);
-                cleaned = Value::String(if rich_text::plain_text(&safe).is_empty() {
-                    String::new()
-                } else {
-                    safe
-                });
+                let safe = self.clean_html(html);
+                let empty = rich_text::plain_text(&safe).is_empty() && !safe.contains("<img ");
+                cleaned = Value::String(if empty { String::new() } else { safe });
                 Some(&cleaned)
             }
             _ => value,

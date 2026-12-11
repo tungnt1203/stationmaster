@@ -58,4 +58,9 @@ body {
     color: #4f46e5;
     text-decoration: underline;
   }
+  img {
+    display: inline-block;
+    max-width: 100%;
+    height: auto;
+  }
 }

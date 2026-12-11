@@ -14,7 +14,13 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::{auth::Admin, error::Error, StationState};
-use crate::{resource::safe_name, Action, Kind, Resource};
+use crate::{
+    resource::{
+        picture::{self, Picture},
+        safe_name,
+    },
+    Action, Kind, Resource,
+};
 
 /// Biggest file that can be uploaded.
 pub(super) const MAX_BYTES: usize = 10 * 1024 * 1024;
@@ -31,7 +37,12 @@ fn is_file_field(resource: &Resource, key: &str) -> bool {
         .any(|f| f.key == key && f.kind == Kind::File)
 }
 
-/// Store the request body, and return the path to save in the record.
+fn takes_pictures(resource: &Resource, key: &str) -> bool {
+    resource.fields.iter().any(|f| f.key == key && f.pictures)
+}
+
+/// Store the request body, and return the path to save in the record, or for a
+/// picture its address.
 pub(super) async fn upload(
     admin: Admin,
     State(state): State<StationState>,
@@ -46,22 +57,65 @@ pub(super) async fn upload(
     {
         return Err(Error::NotAllowed);
     }
-    if !is_file_field(resource, &field) {
+    let id = uuid::Uuid::new_v4();
+    let (stored_at, path) = if takes_pictures(resource, &field) {
+        let extension = picture::extension_of(&content).ok_or(Error::NotAPicture)?;
+        let tail = format!("{}/{field}/{id}/image.{extension}", resource.repo.table());
+        let picture = Picture::parse(&tail).ok_or(Error::NotFound)?;
+        (picture.path(), picture.url())
+    } else if is_file_field(resource, &field) {
+        let path = format!(
+            "{}{id}/{}",
+            resource.upload_folder(&field),
+            safe_name(&filename)
+        );
+        (path.clone(), path)
+    } else {
         return Err(Error::NotFound);
-    }
-    let path = format!(
-        "{}{}/{}",
-        resource.upload_folder(&field),
-        uuid::Uuid::new_v4(),
-        safe_name(&filename)
-    );
+    };
     state
         .ctx
         .storage
-        .upload(StoragePath::new(&path), &content)
+        .upload(StoragePath::new(&stored_at), &content)
         .await
         .map_err(|e| Error::Storage(e.to_string()))?;
     Ok((StatusCode::CREATED, Json(json!({ "path": path }))))
+}
+
+/// A picture shown in formatted text. Asks for no sign-in: see
+/// [`Field::pictures`](crate::Field::pictures).
+pub(super) async fn picture(
+    State(state): State<StationState>,
+    Path(tail): Path<String>,
+) -> Result<impl IntoResponse, Error> {
+    let picture = Picture::parse(&tail).ok_or(Error::NotFound)?;
+    // Only for a column that still takes pictures.
+    let offered = state
+        .station
+        .resources
+        .iter()
+        .any(|r| r.repo.table() == picture.table && takes_pictures(r, picture.field));
+    if !offered {
+        return Err(Error::NotFound);
+    }
+    let content: Vec<u8> = state
+        .ctx
+        .storage
+        .download(StoragePath::new(&picture.path()))
+        .await
+        .map_err(|_| Error::NotFound)?;
+    let headers = [
+        (header::CONTENT_TYPE, picture.content_type),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        // Opened by itself, it can do nothing.
+        (
+            header::CONTENT_SECURITY_POLICY,
+            "default-src 'none'; sandbox",
+        ),
+        // Each upload gets a new address, so what's at one never changes.
+        (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
+    ];
+    Ok((headers, content))
 }
 
 /// The file a record holds in `field`.

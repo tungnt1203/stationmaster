@@ -36,6 +36,8 @@ pub(super) enum Error {
     TooManyRows(u64),
     /// A custom action returned this error.
     ActionFailed(String),
+    /// What was uploaded as a picture isn't one the panel takes.
+    NotAPicture,
     /// The app's storage refused.
     Storage(String),
     Database(DbErr),
@@ -56,7 +58,8 @@ impl Error {
             Self::Invalid(_)
             | Self::BadSelection
             | Self::TooManyRows(_)
-            | Self::ActionFailed(_) => StatusCode::UNPROCESSABLE_ENTITY,
+            | Self::ActionFailed(_)
+            | Self::NotAPicture => StatusCode::UNPROCESSABLE_ENTITY,
             Self::InUse { .. } | Self::InUseHidden => StatusCode::CONFLICT,
             Self::Database(_) | Self::Storage(_) => StatusCode::INTERNAL_SERVER_ERROR,
         }
@@ -77,6 +80,7 @@ impl Error {
             Self::ActionFailed(message) => message.clone(),
             Self::Database(_) => text("errors.database"),
             Self::Storage(_) => text("errors.storage"),
+            Self::NotAPicture => text("errors.not_a_picture"),
             Self::InUse { by, count } => lang.messages.t(
                 "errors.in_use",
                 &[
