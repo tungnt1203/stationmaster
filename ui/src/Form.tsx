@@ -24,6 +24,9 @@ export default function Form({ resource, id, onError }: Props) {
   );
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  const [uploads, setUploads] = useState(0);
+  // Files as they were loaded: sending one back unchanged isn't needed.
+  const [saved, setSaved] = useState<Row>();
   // The heading keeps the saved title while the user edits.
   const [title, setTitle] = useState<string>();
 
@@ -31,6 +34,7 @@ export default function Form({ resource, id, onError }: Props) {
     if (!id) return;
     request<Row>(endpoint(resource, id))
       .then((row) => {
+        setSaved(row);
         if (row._title) setTitle(titleOf(resource, id, row));
         // JSON is edited as text.
         const json = fields.filter((f) => f.kind === 'json');
@@ -43,7 +47,10 @@ export default function Form({ resource, id, onError }: Props) {
     event.preventDefault();
     setSaving(true);
     setErrors({});
-    request<Row>(endpoint(resource, id), id ? 'PUT' : 'POST', values)
+    const unchanged = (f: Field) => f.kind === 'file' && saved && values?.[f.key] === saved[f.key];
+    const body = { ...values };
+    for (const f of fields.filter(unchanged)) delete body[f.key];
+    request<Row>(endpoint(resource, id), id ? 'PUT' : 'POST', body)
       .then((row) => {
         location.hash = `${base}/${row.id}`;
       })
@@ -77,8 +84,10 @@ export default function Form({ resource, id, onError }: Props) {
                   <Input
                     field={f}
                     value={values[f.key]}
-                    onChange={(v) => setValues({ ...values, [f.key]: v })}
+                    onChange={(v) => setValues((c) => ({ ...c, [f.key]: v }))}
                     choicesUrl={`${endpoint(resource)}/options/${f.key}`}
+                    uploadUrl={`${endpoint(resource)}/uploads/${f.key}`}
+                    onBusy={(busy) => setUploads((n) => n + (busy ? 1 : -1))}
                     onError={onError}
                   />
                   {f.help && <p className="mt-1 text-sm text-slate-500">{f.help}</p>}
@@ -89,7 +98,7 @@ export default function Form({ resource, id, onError }: Props) {
           </div>
           <div className="flex justify-end gap-2 border-t border-slate-200 bg-slate-50 px-6 py-3">
             <a href={back} className="btn">{t('actions.cancel')}</a>
-            <button type="submit" className="btn-primary" disabled={saving}>{t('actions.save')}</button>
+            <button type="submit" className="btn-primary" disabled={saving || uploads > 0}>{t('actions.save')}</button>
           </div>
         </form>
       )}

@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use sea_orm::{
     sea_query::LikeExpr, ActiveModelBehavior, ActiveModelTrait, ActiveValue, ColumnTrait,
     ColumnType, Condition, DatabaseConnection, DbErr, EntityTrait, IntoActiveModel, Iterable,
-    Order, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, TryIntoModel,
+    Order, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, TransactionTrait, TryIntoModel,
 };
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::{Map, Value};
@@ -251,5 +251,91 @@ where
         let active: A = model.into_active_model();
         active.delete(db).await?;
         Ok(true)
+    }
+}
+
+/// The join table of a many-to-many: each row ties an `owner` id to an `other`
+/// id.
+#[async_trait]
+pub(crate) trait Links: Send + Sync {
+    /// Whether the join table has both columns.
+    fn has_columns(&self) -> bool;
+    /// The `(owner, other)` pairs of these owners.
+    async fn of(&self, db: &DatabaseConnection, owners: &[i64]) -> Result<Vec<(i64, i64)>, DbErr>;
+    /// Make `owner` linked to exactly `others`.
+    async fn set(&self, db: &DatabaseConnection, owner: i64, others: &[i64]) -> Result<(), DbErr>;
+    /// How many rows link to `other`.
+    async fn count_to(&self, db: &DatabaseConnection, other: i64) -> Result<u64, DbErr>;
+}
+
+pub(crate) struct SeaLinks<E, A> {
+    pub owner: String,
+    pub other: String,
+    pub entity: PhantomData<fn() -> (E, A)>,
+}
+
+#[async_trait]
+impl<E, A> Links for SeaLinks<E, A>
+where
+    E: EntityTrait,
+    E::Column: FromStr,
+    E::Model: Serialize + DeserializeOwned + IntoActiveModel<A> + Send + Sync,
+    A: ActiveModelTrait<Entity = E> + ActiveModelBehavior + TryIntoModel<E::Model> + Send + 'static,
+{
+    fn has_columns(&self) -> bool {
+        E::Column::from_str(&self.owner).is_ok() && E::Column::from_str(&self.other).is_ok()
+    }
+
+    async fn of(&self, db: &DatabaseConnection, owners: &[i64]) -> Result<Vec<(i64, i64)>, DbErr> {
+        let rows = E::find()
+            .filter(column::<E>(&self.owner)?.is_in(owners.iter().copied()))
+            .order_by(column::<E>(&self.other)?, Order::Asc)
+            .all(db)
+            .await?;
+        let mut pairs = Vec::with_capacity(rows.len());
+        for row in &rows {
+            let row = to_json(row)?;
+            if let (Some(owner), Some(other)) =
+                (row[&self.owner].as_i64(), row[&self.other].as_i64())
+            {
+                pairs.push((owner, other));
+            }
+        }
+        Ok(pairs)
+    }
+
+    async fn set(&self, db: &DatabaseConnection, owner: i64, others: &[i64]) -> Result<(), DbErr> {
+        let current: Vec<i64> = self.of(db, &[owner]).await?.iter().map(|p| p.1).collect();
+        let removed: Vec<i64> = current
+            .iter()
+            .copied()
+            .filter(|id| !others.contains(id))
+            .collect();
+        let transaction = db.begin().await?;
+        if !removed.is_empty() {
+            E::delete_many()
+                .filter(column::<E>(&self.owner)?.eq(owner))
+                .filter(column::<E>(&self.other)?.is_in(removed))
+                .exec(&transaction)
+                .await?;
+        }
+        for other in others.iter().filter(|id| !current.contains(id)) {
+            let mut input = Map::new();
+            input.insert(self.owner.clone(), owner.into());
+            input.insert(self.other.clone(), (*other).into());
+            let mut active = A::new();
+            for (column, value) in values::<E, A>(input)? {
+                active.set(column, value);
+            }
+            active.insert(&transaction).await?;
+        }
+        transaction.commit().await
+    }
+
+    async fn count_to(&self, db: &DatabaseConnection, other: i64) -> Result<u64, DbErr> {
+        E::find()
+            .filter(column::<E>(&self.other)?.eq(other))
+            .count(db)
+            .await
     }
 }

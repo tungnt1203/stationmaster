@@ -1,6 +1,6 @@
 import { chosenLocale } from './i18n';
 
-export type Kind = 'text' | 'textarea' | 'number' | 'boolean' | 'select' | 'datetime' | 'belongs_to' | 'computed' | 'date' | 'email' | 'password' | 'json';
+export type Kind = 'text' | 'textarea' | 'number' | 'boolean' | 'select' | 'datetime' | 'belongs_to' | 'computed' | 'date' | 'email' | 'password' | 'json' | 'many_to_many' | 'file';
 
 export type Field = {
   key: string;
@@ -42,7 +42,8 @@ export type Bar = { label: string; value: number };
 export type Card = { key: string; label: string; error?: string; data?: { value?: unknown; bars?: Bar[] } };
 export type Row = {
   id: number;
-  _labels?: Record<string, string>;
+  /** A name per foreign key; a list of them for a many-to-many. */
+  _labels?: Record<string, string | string[]>;
   /** What to call the record, if its resource names a column for that. */
   _title?: unknown;
 } & Record<string, unknown>;
@@ -67,14 +68,14 @@ export class ApiError extends Error {
   }
 }
 
-export async function request<T>(url: string, method = 'GET', body?: unknown): Promise<T> {
+/** `fetch` as the signed-in user, throwing an [`ApiError`] on failure. */
+async function send(url: string, init: RequestInit, type: string): Promise<Response> {
   const token = session.get();
   const chosen = chosenLocale();
   const res = await fetch(url, {
-    method,
-    body: body === undefined ? undefined : JSON.stringify(body),
+    ...init,
     headers: {
-      'Content-Type': 'application/json',
+      'Content-Type': type,
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(chosen ? { 'X-Locale': chosen } : {}),
     },
@@ -83,8 +84,33 @@ export async function request<T>(url: string, method = 'GET', body?: unknown): P
     const data = await res.json().catch(() => null);
     throw new ApiError(data?.message ?? `HTTP ${res.status}`, res.status, data?.errors);
   }
+  return res;
+}
+
+export async function request<T>(url: string, method = 'GET', body?: unknown): Promise<T> {
+  const init = { method, body: body === undefined ? undefined : JSON.stringify(body) };
+  const res = await send(url, init, 'application/json');
   return res.status === 204 ? (undefined as T) : res.json();
 }
+
+/** Store a file, returning the path to save in the record. */
+export async function upload(url: string, file: File): Promise<string> {
+  const target = `${url}?${new URLSearchParams({ filename: file.name })}`;
+  const res = await send(target, { method: 'POST', body: file }, 'application/octet-stream');
+  return (await res.json()).path;
+}
+
+/** Save a file to the user's computer. A plain link couldn't send the token. */
+export async function download(url: string, filename: string) {
+  const blob = await (await send(url, {}, 'application/json')).blob();
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(link.href);
+}
+
+export const fileName = (path: string) => path.split('/').pop() ?? path;
 
 /** The record's title, else `Products #12`. */
 export const titleOf = (resource: Resource, id: number | string, row?: Row) =>

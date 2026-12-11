@@ -6,6 +6,7 @@ mod assets;
 mod auth;
 mod dashboard;
 mod error;
+mod files;
 mod locale;
 mod meta;
 mod records;
@@ -13,7 +14,7 @@ mod records;
 use std::sync::Arc;
 
 use axum::{
-    extract::FromRef,
+    extract::{DefaultBodyLimit, FromRef},
     middleware,
     routing::{get, post},
     Router,
@@ -50,6 +51,11 @@ pub(crate) fn router(ctx: AppContext, station: Station) -> Router {
         )
         .route("/resources/{name}/options/{field}", get(records::options))
         .route("/resources/{name}/actions/{key}", post(actions::run))
+        .route(
+            "/resources/{name}/uploads/{field}",
+            post(files::upload).layer(DefaultBodyLimit::max(files::MAX_BYTES)),
+        )
+        .route("/resources/{name}/{id}/files/{field}", get(files::download))
         .route(
             "/resources/{name}/{id}/has_many/{child}/{key}",
             get(records::related),

@@ -40,6 +40,8 @@ form:
   new_title: "New: %{resource}"
   edit_title: "Edit: %{resource} #%{id}"
   choose: Choose…
+  uploading: Uploading…
+  remove_file: Remove
   edit_record: "Edit: %{title}"
 values:
   true_label: "Yes"
@@ -54,6 +56,7 @@ errors:
   not_allowed: You don't have permission to do that
   in_use_hidden: "Can't delete: other records use it"
   database: Database error
+  storage: Couldn't reach file storage
   not_found: Not found
   card_failed: Couldn't load this card
   bad_selection: Choose between 1 and 500 items

@@ -18,11 +18,13 @@ list is done.
 - Record titles
 - Menu groups and icons
 - Dashboard with number and bar chart cards
+- Many-to-many
+- File uploads
 - Per-resource permissions
 - Translations
 - Generators
 
-## To do
+## Before a release
 
-- **File uploads**
-- **Many-to-many**
+- Try it in a real Loco app, with PostgreSQL and local file storage
+- Clean up files left behind when a record is deleted or its file replaced

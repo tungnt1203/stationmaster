@@ -5,6 +5,9 @@ use serde_json::{Map, Value};
 use super::{Field, Kind, Resource};
 use crate::i18n::Messages;
 
+/// Most records a many-to-many field can hold.
+const MAX_LINKS: usize = 500;
+
 /// What kind of write is being checked.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Write {
@@ -43,9 +46,25 @@ impl Resource {
             if field.kind == Kind::Password && write != Write::Create && is_blank(submitted) {
                 continue;
             }
+            // Nor can a form resend a file: leaving it out keeps it.
+            if field.kind == Kind::File && write == Write::Replace && submitted.is_none() {
+                continue;
+            }
             let nullable = self.repo.nullable(&field.key).unwrap_or(false);
             let range = self.repo.integer_range(&field.key);
-            match field.accept(submitted.or(default), nullable, range) {
+            let accepted = field
+                .accept(submitted.or(default), nullable, range)
+                .and_then(|value| match value.as_str() {
+                    Some(path)
+                        if field.kind == Kind::File
+                            && !path.is_empty()
+                            && !self.is_upload(&field.key, path) =>
+                    {
+                        Err("errors.invalid".to_string())
+                    }
+                    _ => Ok(value),
+                });
+            match accepted {
                 Ok(value) => {
                     clean.insert(field.key.clone(), value);
                 }
@@ -171,6 +190,34 @@ impl Field {
         Ok(self.hashed(value)?)
     }
 
+    /// A list of ids, without repeats. Nothing at all means an empty list.
+    fn coerce_ids(&self, value: Option<&Value>) -> Result<Value, &'static str> {
+        let items = match value {
+            None | Some(Value::Null) => &[][..],
+            Some(Value::Array(items)) => items,
+            Some(_) => return Err("errors.invalid"),
+        };
+        let mut ids = Vec::new();
+        for item in items {
+            let id = match item {
+                Value::Number(n) => n.as_i64(),
+                Value::String(s) => s.parse().ok(),
+                _ => None,
+            };
+            let id = id.ok_or("errors.invalid")?;
+            if !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+        if ids.len() > MAX_LINKS {
+            Err("errors.invalid")
+        } else if ids.is_empty() && self.required {
+            Err("errors.required")
+        } else {
+            Ok(ids.into())
+        }
+    }
+
     /// Run a password through its hash function. Other values pass through.
     fn hashed(&self, value: Value) -> Result<Value, &'static str> {
         match (&self.hasher, &value) {
@@ -185,6 +232,9 @@ impl Field {
     /// Check a submitted value and convert it to what the column expects.
     /// On failure, returns the message key.
     fn coerce(&self, value: Option<&Value>, nullable: bool) -> Result<Value, &'static str> {
+        if self.kind == Kind::ManyToMany {
+            return self.coerce_ids(value);
+        }
         let blank = is_blank(value);
         // An untouched checkbox sends nothing: that's "no".
         if blank && self.kind == Kind::Boolean && !nullable {
@@ -200,7 +250,7 @@ impl Field {
         }
         let value = value.expect("not blank");
         let converted = match self.kind {
-            Kind::Text | Kind::Textarea | Kind::Datetime | Kind::Password => {
+            Kind::Text | Kind::Textarea | Kind::Datetime | Kind::Password | Kind::File => {
                 value.is_string().then(|| value.clone())
             }
             Kind::Email => value
@@ -214,8 +264,8 @@ impl Field {
                 Value::String(text) => serde_json::from_str(text).ok(),
                 other => Some(other.clone()),
             },
-            // Read-only, so never submitted.
-            Kind::Computed => None,
+            // Computed is never submitted; lists of ids are handled above.
+            Kind::Computed | Kind::ManyToMany => None,
             Kind::Number => match value {
                 Value::Number(_) => Some(value.clone()),
                 Value::String(s) => s.trim().parse::<i64>().ok().map(Value::from).or_else(|| {
