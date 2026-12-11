@@ -118,6 +118,38 @@ Field::select("status", &[("draft", "Draft")]).filterable()
 Filters combine with each other and with search. In the API they're `f.`
 parameters: `?f.status=draft&f.category_id=3`.
 
+## Validations
+
+Add your own rules to any field. The error shows under the input:
+
+```rust
+Field::number("price").validate(|price| {
+    if price.as_i64() > Some(0) {
+        Ok(())
+    } else {
+        Err("Price must be above zero".into())
+    }
+})
+```
+
+Blank values are left to `required`. To translate a message, return a key from
+your locale files, such as `errors.price_too_low`.
+
+## Scopes
+
+Tabs above a list, each showing the rows that match a condition:
+
+```rust
+use sea_orm::{ColumnTrait, Condition};
+
+products::resource().scope("published", "Published", || {
+    Condition::all().add(products::Column::Status.eq("published"))
+})
+```
+
+Translate the tab with `resources.products.scopes.published`. A scope is a
+shortcut, not a permission: the "All" tab still shows every row.
+
 ## Computed fields
 
 A value made from the record rather than stored in it:

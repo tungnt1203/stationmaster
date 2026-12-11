@@ -6,7 +6,9 @@ use axum::{
     Router,
 };
 use loco_rs::{app::AppContext, auth::jwt::JWT, tests_cfg::app::get_app_context};
-use sea_orm::{ConnectOptions, ConnectionTrait, Database, DbBackend, Schema};
+use sea_orm::{
+    ColumnTrait, Condition, ConnectOptions, ConnectionTrait, Database, DbBackend, Schema,
+};
 use serde_json::{json, Value};
 use stationmaster::{Action, CustomAction, Field, Resource, Station};
 use tower::ServiceExt;
@@ -1217,4 +1219,108 @@ async fn refuses_to_search_or_sort_secrets() {
         let station = Station::new("Test").resource(resource);
         assert!(station.mount(Router::new(), &ctx).is_err());
     }
+}
+
+#[tokio::test]
+async fn own_rules_refuse_values_with_their_message() {
+    let resource = Resource::new::<products::Entity, products::ActiveModel>("products", "Products")
+        .field(Field::text("name").validate(|name| match name.as_str() {
+            Some(n) if n.len() >= 3 => Ok(()),
+            _ => Err("Name is too short".to_string()),
+        }))
+        .field(Field::number("price").validate(|price| {
+            // A translation key works too.
+            (price.as_i64() > Some(0))
+                .then_some(())
+                .ok_or_else(|| "errors.invalid".to_string())
+        }))
+        .field(Field::select("status", &[("draft", "Draft")]))
+        .field(
+            Field::textarea("description").validate(|_| Err("never for blank values".to_string())),
+        );
+    let app = app_with(resource).await;
+
+    let (status, body) = app
+        .post(
+            PRODUCTS,
+            json!({ "name": "ab", "price": "0", "status": "draft", "description": "" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        body["errors"],
+        json!({ "name": "Name is too short", "price": "Price is invalid" })
+    );
+
+    let (status, row) = app
+        .post(
+            PRODUCTS,
+            json!({ "name": "abc", "price": "5", "status": "draft" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{row}");
+    let url = format!("{PRODUCTS}/{}", row["id"]);
+    let (status, _) = app.patch(&url, json!({ "price": -1 })).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+fn scoped_products() -> Resource {
+    products_resource()
+        .scope("published", "Published", || {
+            Condition::all().add(products::Column::Status.eq("published"))
+        })
+        .scope("cheap", "Cheap", || {
+            Condition::any().add(products::Column::Price.lt(10))
+        })
+}
+
+#[tokio::test]
+async fn a_scope_narrows_the_list() {
+    let app = app_with(scoped_products()).await;
+    for (name, price, status) in [
+        ("A", 1, "draft"),
+        ("B", 50, "published"),
+        ("C", 2, "published"),
+    ] {
+        app.post(
+            PRODUCTS,
+            json!({ "name": name, "price": price, "status": status }),
+        )
+        .await;
+    }
+    for (query, expected) in [
+        ("", vec!["C", "B", "A"]),
+        ("scope=", vec!["C", "B", "A"]),
+        ("scope=published", vec!["C", "B"]),
+        ("scope=cheap", vec!["C", "A"]),
+        ("scope=cheap&f.status=draft", vec!["A"]),
+        ("scope=published&q=B", vec!["B"]),
+    ] {
+        let (status, list) = app.get(&format!("{PRODUCTS}?{query}")).await;
+        assert_eq!(status, StatusCode::OK, "{query}: {list}");
+        assert_eq!(names(&list), expected, "{query}");
+        assert_eq!(list["total"], expected.len(), "{query}");
+    }
+    let (status, _) = app.get(&format!("{PRODUCTS}?scope=nope")).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let (_, meta) = app.get("/admin/api/meta").await;
+    assert_eq!(
+        meta["resources"][0]["scopes"],
+        json!([
+            { "key": "published", "label": "Published" },
+            { "key": "cheap", "label": "Cheap" },
+        ])
+    );
+}
+
+#[tokio::test]
+async fn refuses_two_scopes_with_one_key() {
+    let ctx = context().await;
+    let resource =
+        categories_resource()
+            .scope("a", "A", Condition::all)
+            .scope("a", "Again", Condition::all);
+    let station = Station::new("Test").resource(resource);
+    assert!(station.mount(Router::new(), &ctx).is_err());
 }

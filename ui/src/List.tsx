@@ -5,6 +5,7 @@ import Filters from './Filters';
 import { Value } from './fields';
 import { t } from './i18n';
 import Notice from './Notice';
+import Scopes from './Scopes';
 
 type Props = {
   resource: Resource;
@@ -18,6 +19,7 @@ export default function List({ resource, onError, related }: Props) {
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState({ q: '', page: 1, sort: '', dir: 'asc' });
   const [filters, setFilters] = useState<Record<string, string>>({});
+  const [scope, setScope] = useState('');
   const [version, setVersion] = useState(0);
   const [selected, setSelected] = useState<number[]>([]);
   const [notice, setNotice] = useState('');
@@ -26,7 +28,7 @@ export default function List({ resource, onError, related }: Props) {
   const columns = resource.fields.filter((f) => f.on_index && f.key !== related?.key);
   const searchable = resource.fields.some((f) => f.searchable);
   const filterable = resource.fields.filter((f) => f.filterable && f.key !== related?.key);
-  const narrowed = query.q !== '' || Object.values(filters).some(Boolean);
+  const narrowed = scope !== '' || query.q !== '' || Object.values(filters).some(Boolean);
   const base = `#/${resource.name}`;
   const selectable = resource.actions.length > 0;
   const pageIds = data?.rows.map((r) => r.id) ?? [];
@@ -48,6 +50,7 @@ export default function List({ resource, onError, related }: Props) {
     for (const [key, value] of Object.entries(filters)) {
       if (value) params.set(`f.${key}`, value);
     }
+    if (scope) params.set('scope', scope);
     request<Page>(`${related?.url ?? endpoint(resource)}?${params}`)
       .then((next) => {
         if (stale) return;
@@ -63,13 +66,18 @@ export default function List({ resource, onError, related }: Props) {
     return () => {
       stale = true;
     };
-  }, [query, filters, version]);
+  }, [query, filters, scope, version]);
 
   const sortBy = (key: string) =>
     setQuery((c) => ({ ...c, page: 1, sort: key, dir: c.sort === key && c.dir === 'asc' ? 'desc' : 'asc' }));
 
   const filterBy = (key: string, value: string) => {
     setFilters((c) => ({ ...c, [key]: value }));
+    setQuery((c) => ({ ...c, page: 1 }));
+  };
+
+  const showScope = (key: string) => {
+    setScope(key);
     setQuery((c) => ({ ...c, page: 1 }));
   };
 
@@ -105,6 +113,7 @@ export default function List({ resource, onError, related }: Props) {
       <Notice message={notice} />
 
       <div className="card">
+        <Scopes scopes={resource.scopes} current={scope} onChange={showScope} />
         {/* Always there, so picking a row doesn't move the table. */}
         {selectable && (
           <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 p-3 text-sm">

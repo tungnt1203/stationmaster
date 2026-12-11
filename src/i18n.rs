@@ -73,6 +73,12 @@ impl Messages {
         self.get_or(&path, label)
     }
 
+    /// `resources.{resource}.scopes.{key}`, else the label written in code.
+    pub fn scope_label(&self, resource: &Resource, key: &str, label: &str) -> String {
+        let path = format!("resources.{}.scopes.{key}", resource.name);
+        self.get_or(&path, label)
+    }
+
     /// A copy of `field` with its label and choices translated.
     pub fn field(&self, resource: &Resource, field: &Field) -> Field {
         let mut translated = field.clone();

@@ -21,6 +21,8 @@ pub(crate) struct Query {
     pub sort: (String, bool),
     /// Only rows where every one of these columns equals its value.
     pub filters: Vec<(String, sea_orm::Value)>,
+    /// A further condition every row must meet.
+    pub scope: Option<Condition>,
 }
 
 #[async_trait]
@@ -149,6 +151,9 @@ where
         let mut select = E::find();
         for (name, value) in &query.filters {
             select = select.filter(column::<E>(name)?.eq(value.clone()));
+        }
+        if let Some(scope) = &query.scope {
+            select = select.filter(scope.clone());
         }
         if let Some((text, columns)) = &query.search {
             // `%` and `_` mean themselves, not "anything".

@@ -70,12 +70,18 @@ pub(super) async fn meta(admin: Admin, State(state): State<StationState>) -> Jso
                 }));
             }
         }
+        let scopes: Vec<_> = r
+            .scopes
+            .iter()
+            .map(|s| json!({ "key": s.key, "label": messages.scope_label(r, &s.key, &s.label) }))
+            .collect();
         resources.push(json!({
             "name": r.name,
             "label": messages.resource_label(r),
             "fields": fields,
             "has_many": has_many,
             "actions": actions,
+            "scopes": scopes,
             "can": {
                 "create": admin.may(&state, r, Action::Create).await,
                 "update": admin.may(&state, r, Action::Update).await,

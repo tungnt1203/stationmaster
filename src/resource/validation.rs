@@ -47,14 +47,20 @@ impl Resource {
             let value = field
                 .coerce(submitted.or(default), nullable)
                 .and_then(|value| fits(value, self.repo.integer_range(&field.key)))
-                .and_then(|value| field.hashed(value));
+                .map_err(String::from)
+                .and_then(|value| {
+                    if !value.is_null() && value != "" {
+                        field.rules.check(&value)?;
+                    }
+                    field.hashed(value).map_err(String::from)
+                });
             match value {
                 Ok(value) => {
                     clean.insert(field.key.clone(), value);
                 }
                 Err(key) => {
                     let label = messages.field_label(self, field);
-                    let message = messages.t(key, &[("field", &label)]);
+                    let message = messages.t(&key, &[("field", &label)]);
                     errors.insert(field.key.clone(), message.into());
                 }
             }

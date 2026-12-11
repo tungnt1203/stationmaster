@@ -80,7 +80,7 @@ impl Station {
     /// field is sortable or searchable, a password is sortable or searchable,
     /// a JSON field is searchable, a `belongs_to` field names a resource that
     /// isn't registered, a `has_many` has no matching `belongs_to`, or two
-    /// actions share a key.
+    /// actions or two scopes share a key.
     pub fn mount(mut self, router: axum::Router, ctx: &AppContext) -> Result<axum::Router> {
         self.check_declarations()?;
         for locale in &self.locales {
@@ -129,6 +129,13 @@ impl Station {
                 return Err(Error::Message(format!(
                     "admin resource `{}`: field `{}` can't be searched or sorted that way",
                     resource.name, field.key
+                )));
+            }
+            let mut scopes = HashSet::new();
+            if let Some(scope) = resource.scopes.iter().find(|s| !scopes.insert(&s.key)) {
+                return Err(Error::Message(format!(
+                    "admin resource `{}`: scope `{}` is added twice",
+                    resource.name, scope.key
                 )));
             }
             let mut actions = HashSet::new();

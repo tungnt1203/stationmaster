@@ -1,7 +1,7 @@
 use serde::Serialize;
 use serde_json::Value;
 
-use super::{computed::Computer, password::Hasher};
+use super::{computed::Computer, password::Hasher, rules::Rules};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -64,6 +64,8 @@ pub struct Field {
     pub(crate) compute: Option<Computer>,
     #[serde(skip)]
     pub(crate) hasher: Option<Hasher>,
+    #[serde(skip)]
+    pub(crate) rules: Rules,
 }
 
 impl Field {
@@ -88,6 +90,7 @@ impl Field {
             default: None,
             compute: None,
             hasher: None,
+            rules: Rules::default(),
         }
     }
 
