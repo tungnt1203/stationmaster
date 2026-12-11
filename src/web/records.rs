@@ -80,7 +80,7 @@ pub(super) async fn related(
     page_of(&admin, &state, child, query).await
 }
 
-/// What a list page asks for: page, search, sorting and filters.
+/// What a list page asks for: page, search, sorting, filters and scope.
 fn list_query(
     lang: &Lang,
     resource: &Resource,
@@ -90,6 +90,10 @@ fn list_query(
     query.filters = resource
         .filters(params, &lang.messages)
         .map_err(Error::Invalid)?;
+    if let Some(key) = params.get("scope").filter(|s| !s.is_empty()) {
+        // Like a bad filter: never show every row as if it were the scope.
+        query.scope = Some(resource.condition_of(key).ok_or(Error::NotFound)?);
+    }
     Ok(query)
 }
 

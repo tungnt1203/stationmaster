@@ -28,6 +28,7 @@ export type Resource = {
   label: string;
   fields: Field[];
   has_many: HasMany[];
+  scopes: { key: string; label: string }[];
   /** The custom actions this user may run. */
   actions: CustomAction[];
   /** What the signed-in user may do besides reading. */

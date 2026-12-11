@@ -7,6 +7,8 @@ mod filter;
 mod password;
 mod permission;
 pub(crate) mod relations;
+mod rules;
+mod scope;
 mod validation;
 
 use std::{collections::HashMap, marker::PhantomData, str::FromStr, sync::Arc};
@@ -35,6 +37,7 @@ pub struct Resource {
     pub(crate) fields: Vec<Field>,
     pub(crate) has_many: Vec<HasMany>,
     pub(crate) actions: Vec<CustomAction>,
+    pub(crate) scopes: Vec<scope::Scope>,
     /// `None` allows everything.
     rule: Option<permission::Rule>,
     pub(crate) repo: Arc<dyn Repo>,
@@ -64,6 +67,7 @@ impl Resource {
             fields: Vec::new(),
             has_many: Vec::new(),
             actions: Vec::new(),
+            scopes: Vec::new(),
             rule: None,
             repo: Arc::new(SeaRepo::<E, A>(PhantomData)),
         }
@@ -134,6 +138,7 @@ impl Resource {
             search,
             sort,
             filters: Vec::new(),
+            scope: None,
         }
     }
 }
