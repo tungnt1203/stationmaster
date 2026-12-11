@@ -15,6 +15,8 @@ export default function Show({ resource, resources, id, onError }: Props) {
   const [row, setRow] = useState<Row>();
   const [notice, setNotice] = useState('');
   const base = `#/${resource.name}`;
+  // Nothing is offered until it's known what this record allows.
+  const can = row && (row._can ?? resource.can);
 
   const load = () => {
     request<Row>(endpoint(resource, id)).then(setRow).catch(onError);
@@ -41,11 +43,11 @@ export default function Show({ resource, resources, id, onError }: Props) {
         <h1 className="text-2xl font-semibold">{titleOf(resource, id, row)}</h1>
         <div className="flex flex-wrap gap-2">
           <a href={listPage(resource.name)} className="btn">{t('actions.back')}</a>
-          {row && <Actions resource={resource} ids={[row.id]} onDone={done} onError={onError} />}
-          {resource.can.delete && (
+          {row && <Actions resource={resource} ids={[row.id]} only={row._can?.actions} onDone={done} onError={onError} />}
+          {can?.delete && (
             <button type="button" className="btn-danger" onClick={remove}>{t('actions.delete')}</button>
           )}
-          {resource.can.update && <a href={`${base}/${id}/edit`} className="btn-primary">{t('actions.edit')}</a>}
+          {can?.update && <a href={`${base}/${id}/edit`} className="btn-primary">{t('actions.edit')}</a>}
         </div>
       </div>
       <Notice message={notice} />

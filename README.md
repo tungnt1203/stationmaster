@@ -650,6 +650,27 @@ The actions are `Read`, `Create`, `Update` and `Delete`. A resource without a
 rule allows all of them. Without `Read`, a resource is invisible: it leaves the
 menu, other resources stop showing its names, and writing to it is refused too.
 
+### Per record
+
+When the answer depends on what the record holds, look at it:
+
+```rust
+orders::resource().authorize_record(|_ctx, _user_pid, action, order| async move {
+    // Paid orders stay.
+    action != Action::Delete || order["status"] != "paid"
+})
+```
+
+It's asked before a record is edited (`Update`) or deleted (`Delete`), and
+before a custom action runs on it (with what the action requires). The resource
+rule above must allow it too.
+
+The record stays visible; its buttons that wouldn't work are left out, and the
+API refuses with status 403. An action run on many records skips the ones it may
+not touch and says how many. To hide records altogether, use `rows`, below.
+
+Lists ask about every row they show, so keep the rule quick.
+
 ## Rows per user
 
 Permissions say what someone may do with a resource. `rows` says **which

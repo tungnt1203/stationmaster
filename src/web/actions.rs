@@ -57,6 +57,18 @@ pub(super) async fn run(
     if found.len() != ids.len() {
         return Err(Error::NotFound);
     }
+    // Run on the records that allow it, and say how many didn't.
+    let mut refused = Vec::new();
+    for record in &found {
+        let may = resource.allows_record(&state.ctx, &admin.pid, action.requires, record);
+        if !may.await {
+            refused.extend(Id::from_json(&record["id"]));
+        }
+    }
+    ids.retain(|id| !refused.contains(id));
+    if ids.is_empty() {
+        return Err(Error::RecordNotAllowed);
+    }
     let input = validate_input(resource, &action.fields, &input, &admin.lang.messages)
         .map_err(Error::Invalid)?;
     let context = ActionContext {
@@ -67,12 +79,17 @@ pub(super) async fn run(
         ids: ids.clone(),
         input,
     };
-    let message = action.run(context).await.map_err(Error::ActionFailed)?;
+    let mut message = action.run(context).await.map_err(Error::ActionFailed)?;
+    if !refused.is_empty() {
+        let count = refused.len().to_string();
+        let skipped = admin.lang.messages.t("list.skipped", &[("count", &count)]);
+        message = format!("{message} {skipped}").trim_start().to_string();
+    }
     let done = format!("action:{key}");
     for id in ids {
         admin.actor(&state).note(resource, id, &done, None).await;
     }
-    Ok(Json(json!({ "message": message })))
+    Ok(Json(json!({ "message": message, "skipped": refused })))
 }
 
 /// The headers an action may look at.

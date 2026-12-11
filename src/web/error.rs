@@ -20,6 +20,8 @@ pub(super) enum Error {
     Forbidden,
     /// In the panel, but not allowed to do this to this resource.
     NotAllowed,
+    /// Allowed in general, but not for this record.
+    RecordNotAllowed,
     NotFound,
     /// Messages by field, already translated.
     Invalid(Map<String, Value>),
@@ -54,6 +56,7 @@ impl From<Failure> for Error {
         match failure {
             Failure::NotAllowed => Self::NotAllowed,
             Failure::NotFound => Self::NotFound,
+            Failure::RecordNotAllowed => Self::RecordNotAllowed,
             Failure::Invalid(errors) => Self::Invalid(errors),
             Failure::OutsideRows => Self::OutsideRows,
             Failure::Duplicate => Self::Duplicate,
@@ -76,7 +79,7 @@ impl Error {
     fn status(&self) -> StatusCode {
         match self {
             Self::Unauthorized => StatusCode::UNAUTHORIZED,
-            Self::Forbidden | Self::NotAllowed => StatusCode::FORBIDDEN,
+            Self::Forbidden | Self::NotAllowed | Self::RecordNotAllowed => StatusCode::FORBIDDEN,
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::Invalid(_)
             | Self::BadSelection
@@ -96,6 +99,7 @@ impl Error {
             Self::Unauthorized => text("errors.unauthorized"),
             Self::Forbidden => text("errors.forbidden"),
             Self::NotAllowed => text("errors.not_allowed"),
+            Self::RecordNotAllowed => text("errors.record_not_allowed"),
             Self::NotFound => text("errors.not_found"),
             Self::InUseHidden => text("errors.in_use_hidden"),
             Self::BadSelection => text("errors.bad_selection"),

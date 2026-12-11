@@ -18,6 +18,7 @@ impl Actor<'_> {
             .find(&self.ctx.db, id, &reach)
             .await?
             .ok_or(Failure::NotFound)?;
+        self.check_record(target, Action::Delete, &before).await?;
         // Refuse to leave other rows pointing at nothing.
         let all = &self.station.resources;
         let used = relations::used_by(&self.ctx.db, all, target, id).await?;
