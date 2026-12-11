@@ -45,5 +45,7 @@ errors:
   in_use: "Can't delete: used by %{count} items in \"%{resource}\""
   unauthorized: You're not signed in
   forbidden: This account isn't an administrator
+  not_allowed: You don't have permission to do that
+  in_use_hidden: "Can't delete: other records use it"
   database: Database error
   not_found: Not found

@@ -10,13 +10,9 @@ use axum::{
 use serde_json::{json, Map, Value};
 
 use super::{auth::Admin, error::Error, locale::Lang, StationState};
-use crate::{resource::relations, Resource};
+use crate::{resource::relations, Action, Resource};
 
 type Input = Json<Map<String, Value>>;
-
-fn resource<'a>(state: &'a StationState, name: &str) -> Result<&'a Resource, Error> {
-    relations::find(&state.station.resources, name).ok_or(Error::NotFound)
-}
 
 /// Validate a submitted record, including what its foreign keys point to.
 async fn checked(
@@ -45,24 +41,24 @@ async fn checked(
 }
 
 pub(super) async fn list(
-    Admin(lang): Admin,
+    admin: Admin,
     State(state): State<StationState>,
     Path(name): Path<String>,
     Query(params): Query<HashMap<String, String>>,
 ) -> Result<Json<Value>, Error> {
-    let resource = resource(&state, &name)?;
-    let query = list_query(&lang, resource, &params)?;
-    page_of(&state, resource, query).await
+    let resource = admin.resource(&state, &name, Action::Read).await?;
+    let query = list_query(&admin.lang, resource, &params)?;
+    page_of(&admin, &state, resource, query).await
 }
 
 /// The rows of `child` that point at record `id` of `name`.
 pub(super) async fn related(
-    Admin(lang): Admin,
+    admin: Admin,
     State(state): State<StationState>,
     Path((name, id, child, key)): Path<(String, i64, String, String)>,
     Query(params): Query<HashMap<String, String>>,
 ) -> Result<Json<Value>, Error> {
-    let parent = resource(&state, &name)?;
+    let parent = admin.resource(&state, &name, Action::Read).await?;
     if !parent
         .has_many
         .iter()
@@ -70,15 +66,15 @@ pub(super) async fn related(
     {
         return Err(Error::NotFound);
     }
+    let child = admin.resource(&state, &child, Action::Read).await?;
     parent
         .repo
         .find(&state.ctx.db, id)
         .await?
         .ok_or(Error::NotFound)?;
-    let child = resource(&state, &child)?;
-    let mut query = list_query(&lang, child, &params)?;
+    let mut query = list_query(&admin.lang, child, &params)?;
     query.filters.push((key, id.into()));
-    page_of(&state, child, query).await
+    page_of(&admin, &state, child, query).await
 }
 
 /// What a list page asks for: page, search, sorting and filters.
@@ -95,13 +91,14 @@ fn list_query(
 }
 
 async fn page_of(
+    admin: &Admin,
     state: &StationState,
     resource: &Resource,
     query: crate::repo::Query,
 ) -> Result<Json<Value>, Error> {
     let (page, per_page) = (query.page, query.per_page);
     let (mut rows, total) = resource.repo.list(&state.ctx.db, query).await?;
-    relations::add_labels(&state.ctx.db, &state.station.resources, resource, &mut rows).await?;
+    add_labels(admin, state, resource, &mut rows).await?;
     Ok(Json(json!({
         "rows": rows,
         "total": total,
@@ -110,69 +107,76 @@ async fn page_of(
     })))
 }
 
+/// Name what the rows' foreign keys point to, as far as this user may see.
+async fn add_labels(
+    admin: &Admin,
+    state: &StationState,
+    resource: &Resource,
+    rows: &mut [Value],
+) -> Result<(), Error> {
+    let hidden = admin.hidden_targets(state, resource).await;
+    let all = &state.station.resources;
+    relations::add_labels(&state.ctx.db, all, resource, &hidden, rows).await?;
+    Ok(())
+}
+
 pub(super) async fn show(
-    _: Admin,
+    admin: Admin,
     State(state): State<StationState>,
     Path((name, id)): Path<(String, i64)>,
 ) -> Result<Json<Value>, Error> {
-    let resource = resource(&state, &name)?;
+    let resource = admin.resource(&state, &name, Action::Read).await?;
     let mut row = resource
         .repo
         .find(&state.ctx.db, id)
         .await?
         .ok_or(Error::NotFound)?;
-    relations::add_labels(
-        &state.ctx.db,
-        &state.station.resources,
-        resource,
-        std::slice::from_mut(&mut row),
-    )
-    .await?;
+    add_labels(&admin, &state, resource, std::slice::from_mut(&mut row)).await?;
     Ok(Json(row))
 }
 
 pub(super) async fn create(
-    Admin(lang): Admin,
+    admin: Admin,
     State(state): State<StationState>,
     Path(name): Path<String>,
     Json(input): Input,
 ) -> Result<(StatusCode, Json<Value>), Error> {
-    let resource = resource(&state, &name)?;
-    let input = checked(&state, &lang, resource, &input, false).await?;
+    let resource = admin.resource(&state, &name, Action::Create).await?;
+    let input = checked(&state, &admin.lang, resource, &input, false).await?;
     let row = resource.repo.create(&state.ctx.db, input).await?;
     Ok((StatusCode::CREATED, Json(row)))
 }
 
 /// `PUT`: the body describes the whole record.
 pub(super) async fn replace(
-    Admin(lang): Admin,
+    admin: Admin,
     State(state): State<StationState>,
     Path((name, id)): Path<(String, i64)>,
     Json(input): Input,
 ) -> Result<Json<Value>, Error> {
-    update(&state, &lang, &name, id, &input, false).await
+    update(&admin, &state, &name, id, &input, false).await
 }
 
 /// `PATCH`: only the fields in the body change.
 pub(super) async fn modify(
-    Admin(lang): Admin,
+    admin: Admin,
     State(state): State<StationState>,
     Path((name, id)): Path<(String, i64)>,
     Json(input): Input,
 ) -> Result<Json<Value>, Error> {
-    update(&state, &lang, &name, id, &input, true).await
+    update(&admin, &state, &name, id, &input, true).await
 }
 
 async fn update(
+    admin: &Admin,
     state: &StationState,
-    lang: &Lang,
     name: &str,
     id: i64,
     input: &Map<String, Value>,
     partial: bool,
 ) -> Result<Json<Value>, Error> {
-    let resource = resource(state, name)?;
-    let input = checked(state, lang, resource, input, partial).await?;
+    let resource = admin.resource(state, name, Action::Update).await?;
+    let input = checked(state, &admin.lang, resource, input, partial).await?;
     // A patch with nothing to change just returns the record.
     let row = if input.is_empty() {
         resource.repo.find(&state.ctx.db, id).await?
@@ -183,17 +187,21 @@ async fn update(
 }
 
 pub(super) async fn remove(
-    _: Admin,
+    admin: Admin,
     State(state): State<StationState>,
     Path((name, id)): Path<(String, i64)>,
 ) -> Result<StatusCode, Error> {
-    let target = resource(&state, &name)?;
+    let target = admin.resource(&state, &name, Action::Delete).await?;
     // Refuse to leave other rows pointing at nothing.
     let used = relations::used_by(&state.ctx.db, &state.station.resources, target, id).await?;
     if let Some((by, count)) = used {
-        return Err(Error::InUse {
-            by: by.clone(),
-            count,
+        return Err(if admin.may(&state, by, Action::Read).await {
+            Error::InUse {
+                by: Box::new(by.clone()),
+                count,
+            }
+        } else {
+            Error::InUseHidden
         });
     }
     if target.repo.delete(&state.ctx.db, id).await? {
@@ -205,16 +213,24 @@ pub(super) async fn remove(
 
 /// The choices for a `belongs_to` field's dropdown.
 pub(super) async fn options(
-    _: Admin,
+    admin: Admin,
     State(state): State<StationState>,
     Path((name, field)): Path<(String, String)>,
 ) -> Result<Json<Vec<Value>>, Error> {
-    let target = resource(&state, &name)?
+    let owner = admin.resource(&state, &name, Action::Read).await?;
+    let target = owner
         .fields
         .iter()
         .find(|f| f.key == field)
         .and_then(|f| f.target.as_ref())
         .ok_or(Error::NotFound)?;
+    if admin
+        .hidden_targets(&state, owner)
+        .await
+        .contains(target.resource.as_str())
+    {
+        return Ok(Json(Vec::new()));
+    }
     let choices = relations::choices(&state.ctx.db, &state.station.resources, target).await?;
     Ok(Json(choices))
 }

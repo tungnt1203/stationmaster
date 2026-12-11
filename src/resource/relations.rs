@@ -1,6 +1,8 @@
 //! Foreign keys: naming what they point to, keeping them valid, and following
 //! them backwards.
 
+use std::collections::HashSet;
+
 use sea_orm::{DatabaseConnection, DbErr};
 use serde::Serialize;
 use serde_json::{json, Map, Value};
@@ -47,17 +49,22 @@ pub(crate) async fn choices(
         .collect())
 }
 
-/// Give each row a `_labels` object naming what its foreign keys point to.
+/// Give each row a `_labels` object naming what its foreign keys point to,
+/// leaving out targets in `hidden`.
 pub(crate) async fn add_labels(
     db: &DatabaseConnection,
     resources: &[Resource],
     owner: &Resource,
+    hidden: &HashSet<&str>,
     rows: &mut [Value],
 ) -> Result<(), DbErr> {
     for field in &owner.fields {
         let Some(target) = &field.target else {
             continue;
         };
+        if hidden.contains(target.resource.as_str()) {
+            continue;
+        }
         let Some(other) = find(resources, &target.resource) else {
             continue;
         };

@@ -4,6 +4,7 @@ use axum::{extract::State, http::HeaderMap, Json};
 use serde_json::{json, Value};
 
 use super::{auth::Admin, locale::Lang, StationState};
+use crate::Action;
 
 /// The panel's text. Public: the sign-in page needs it.
 pub(super) async fn locale(State(state): State<StationState>, headers: HeaderMap) -> Json<Value> {
@@ -25,21 +26,51 @@ pub(super) async fn locale(State(state): State<StationState>, headers: HeaderMap
     }))
 }
 
-/// The resources and their fields.
-pub(super) async fn meta(Admin(lang): Admin, State(state): State<StationState>) -> Json<Value> {
-    let resources: Vec<_> = state
-        .station
-        .resources
-        .iter()
-        .map(|r| {
-            let fields: Vec<_> = r.fields.iter().map(|f| lang.messages.field(r, f)).collect();
-            json!({
-                "name": r.name,
-                "label": lang.messages.resource_label(r),
-                "fields": fields,
-                "has_many": r.has_many,
+/// The resources this user may read, their fields, and what the user may do.
+pub(super) async fn meta(admin: Admin, State(state): State<StationState>) -> Json<Value> {
+    let messages = &admin.lang.messages;
+    let mut readable = Vec::new();
+    for resource in &state.station.resources {
+        if admin.may(&state, resource, Action::Read).await {
+            readable.push(resource);
+        }
+    }
+
+    let mut resources = Vec::new();
+    for r in &readable {
+        let hidden = admin.hidden_targets(&state, r).await;
+        let fields: Vec<_> = r
+            .fields
+            .iter()
+            .map(|f| {
+                let mut field = messages.field(r, f);
+                // Nothing to link to or filter by.
+                if f.target
+                    .as_ref()
+                    .is_some_and(|t| hidden.contains(t.resource.as_str()))
+                {
+                    field.target = None;
+                    field.filterable = false;
+                }
+                field
             })
-        })
-        .collect();
+            .collect();
+        let has_many: Vec<_> = r
+            .has_many
+            .iter()
+            .filter(|m| readable.iter().any(|other| other.name == m.resource))
+            .collect();
+        resources.push(json!({
+            "name": r.name,
+            "label": messages.resource_label(r),
+            "fields": fields,
+            "has_many": has_many,
+            "can": {
+                "create": admin.may(&state, r, Action::Create).await,
+                "update": admin.may(&state, r, Action::Update).await,
+                "delete": admin.may(&state, r, Action::Delete).await,
+            },
+        }));
+    }
     Json(json!({ "title": state.station.title, "resources": resources }))
 }

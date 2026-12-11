@@ -18,14 +18,18 @@ use crate::Resource;
 pub(super) enum Error {
     Unauthorized,
     Forbidden,
+    /// In the panel, but not allowed to do this to this resource.
+    NotAllowed,
     NotFound,
     /// Messages by field, already translated.
     Invalid(Map<String, Value>),
     /// Can't delete: `count` rows of `by` point at the record.
     InUse {
-        by: Resource,
+        by: Box<Resource>,
         count: u64,
     },
+    /// Same, but the user may not know what points at it.
+    InUseHidden,
     Database(DbErr),
 }
 
@@ -39,10 +43,10 @@ impl Error {
     fn status(&self) -> StatusCode {
         match self {
             Self::Unauthorized => StatusCode::UNAUTHORIZED,
-            Self::Forbidden => StatusCode::FORBIDDEN,
+            Self::Forbidden | Self::NotAllowed => StatusCode::FORBIDDEN,
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::Invalid(_) => StatusCode::UNPROCESSABLE_ENTITY,
-            Self::InUse { .. } => StatusCode::CONFLICT,
+            Self::InUse { .. } | Self::InUseHidden => StatusCode::CONFLICT,
             Self::Database(_) => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
@@ -52,7 +56,9 @@ impl Error {
         let message = match self {
             Self::Unauthorized => text("errors.unauthorized"),
             Self::Forbidden => text("errors.forbidden"),
+            Self::NotAllowed => text("errors.not_allowed"),
             Self::NotFound => text("errors.not_found"),
+            Self::InUseHidden => text("errors.in_use_hidden"),
             Self::Database(_) => text("errors.database"),
             Self::InUse { by, count } => lang.messages.t(
                 "errors.in_use",

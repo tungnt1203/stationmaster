@@ -79,7 +79,7 @@ export default function List({ resource, onError, related }: Props) {
         ) : (
           <>
             <h1 className="text-2xl font-semibold">{resource.label}</h1>
-            <a href={`${base}/new`} className="btn-primary">{t('actions.new')}</a>
+            {resource.can.create && <a href={`${base}/new`} className="btn-primary">{t('actions.new')}</a>}
           </>
         )}
       </div>
@@ -132,8 +132,12 @@ export default function List({ resource, onError, related }: Props) {
                   ))}
                   <td className="whitespace-nowrap px-4 py-3 text-right text-slate-500">
                     <a href={`${base}/${row.id}`} className="px-2 hover:text-indigo-600">{t('actions.view')}</a>
-                    <a href={`${base}/${row.id}/edit`} className="px-2 hover:text-indigo-600">{t('actions.edit')}</a>
-                    <button type="button" className="cursor-pointer px-2 hover:text-red-600" onClick={() => remove(row)}>{t('actions.delete')}</button>
+                    {resource.can.update && (
+                      <a href={`${base}/${row.id}/edit`} className="px-2 hover:text-indigo-600">{t('actions.edit')}</a>
+                    )}
+                    {resource.can.delete && (
+                      <button type="button" className="cursor-pointer px-2 hover:text-red-600" onClick={() => remove(row)}>{t('actions.delete')}</button>
+                    )}
                   </td>
                 </tr>
               ))}

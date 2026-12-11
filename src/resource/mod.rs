@@ -2,6 +2,7 @@
 
 mod field;
 mod filter;
+mod permission;
 pub(crate) mod relations;
 mod validation;
 
@@ -13,6 +14,7 @@ use serde::{de::DeserializeOwned, Serialize};
 use crate::repo::{Query, Repo, SeaRepo};
 
 pub use field::{Choice, Field, Kind, Target};
+pub use permission::Action;
 pub(crate) use relations::HasMany;
 
 const PER_PAGE: u64 = 20;
@@ -27,6 +29,8 @@ pub struct Resource {
     pub(crate) label: String,
     pub(crate) fields: Vec<Field>,
     pub(crate) has_many: Vec<HasMany>,
+    /// `None` allows everything.
+    rule: Option<permission::Rule>,
     pub(crate) repo: Arc<dyn Repo>,
 }
 
@@ -53,6 +57,7 @@ impl Resource {
             label: label.to_string(),
             fields: Vec::new(),
             has_many: Vec::new(),
+            rule: None,
             repo: Arc::new(SeaRepo::<E, A>(PhantomData)),
         }
     }
