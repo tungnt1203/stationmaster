@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react';
 import { ApiError, type Meta, request, session } from './api';
+import Dashboard from './Dashboard';
 import Form from './Form';
 import LocaleSwitcher from './LocaleSwitcher';
 import { type Locale, setLocale, t } from './i18n';
 import List from './List';
 import Login from './Login';
+import Menu from './Menu';
 import Show from './Show';
 
-// Routes: #/{resource}, #/{resource}/new, #/{resource}/{id}[/edit]
+// Routes: #/ (the dashboard, if any), #/{resource}, #/{resource}/new, #/{resource}/{id}[/edit]
 const readHash = () => location.hash.replace(/^#\/?/, '').split('/');
 
 export default function App() {
@@ -65,9 +67,11 @@ export default function App() {
   if (!meta) return <p className="p-6 text-slate-500">{error || t('app.loading')}</p>;
 
   const [name, second, third] = path;
+  const onDashboard = meta.dashboard && !name;
   const resource = meta.resources.find((r) => r.name === name) ?? meta.resources[0];
 
   const page = () => {
+    if (onDashboard) return <Dashboard onError={onError} />;
     if (!resource) return <p>{t('app.no_resources')}</p>;
     // `key` gives each page fresh state when the URL changes.
     const key = `${resource.name}/${second ?? ''}/${third ?? ''}`;
@@ -87,19 +91,7 @@ export default function App() {
           </span>
           {meta.title}
         </a>
-        <p className="mb-2 px-2 text-xs font-semibold uppercase tracking-wide text-slate-400">{t('app.resources')}</p>
-        <nav className="flex flex-col gap-1">
-          {meta.resources.map((r) => (
-            <a
-              key={r.name}
-              href={`#/${r.name}`}
-              aria-current={r.name === resource?.name ? 'page' : undefined}
-              className="rounded-md px-2 py-1.5 text-sm text-slate-600 hover:bg-slate-100 aria-[current=page]:bg-indigo-50 aria-[current=page]:font-medium aria-[current=page]:text-indigo-700"
-            >
-              {r.label}
-            </a>
-          ))}
-        </nav>
+        <Menu meta={meta} current={onDashboard ? undefined : resource?.name} />
         <div className="mt-4 flex flex-col items-start gap-2 md:mt-auto">
           <LocaleSwitcher />
           <button type="button" className="btn" onClick={() => logout()}>

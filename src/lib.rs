@@ -19,11 +19,13 @@
 //! Sign-in uses the app's `POST /api/auth/login`. Until [`Station::authorize`]
 //! is set, nobody is let in.
 
+mod card;
 mod i18n;
 mod repo;
 mod resource;
 mod station;
 mod web;
 
+pub use card::Card;
 pub use resource::{Action, Choice, CustomAction, Field, Kind, Resource, Target};
 pub use station::Station;

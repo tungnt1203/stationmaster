@@ -14,6 +14,7 @@ actions:
   next: Sau
 app:
   resources: Resources
+  dashboard: Tổng quan
   loading: Đang tải…
   no_resources: Chưa có resource nào.
 login:
@@ -54,4 +55,5 @@ errors:
   in_use_hidden: "Không thể xoá: đang được dùng ở nơi khác"
   database: Lỗi cơ sở dữ liệu
   not_found: Không tìm thấy
+  card_failed: Không tải được thẻ này
   bad_selection: Hãy chọn từ 1 đến 500 mục

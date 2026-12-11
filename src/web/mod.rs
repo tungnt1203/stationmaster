@@ -4,6 +4,7 @@
 mod actions;
 mod assets;
 mod auth;
+mod dashboard;
 mod error;
 mod locale;
 mod meta;
@@ -42,6 +43,7 @@ pub(crate) fn router(ctx: AppContext, station: Station) -> Router {
     let api = Router::new()
         .route("/meta", get(meta::meta))
         .route("/locale", get(meta::locale))
+        .route("/dashboard", get(dashboard::show))
         .route(
             "/resources/{name}",
             get(records::list).post(records::create),

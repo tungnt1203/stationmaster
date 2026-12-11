@@ -10,7 +10,7 @@ use sea_orm::{
     ColumnTrait, Condition, ConnectOptions, ConnectionTrait, Database, DbBackend, Schema,
 };
 use serde_json::{json, Value};
-use stationmaster::{Action, CustomAction, Field, Resource, Station};
+use stationmaster::{Action, Card, CustomAction, Field, Resource, Station};
 use tower::ServiceExt;
 
 mod categories {
@@ -1414,4 +1414,80 @@ async fn refuses_a_wrong_title_or_action_input() {
         let station = Station::new("Test").resource(resource);
         assert!(station.mount(Router::new(), &ctx).is_err());
     }
+}
+
+#[tokio::test]
+async fn the_dashboard_loads_the_cards_a_user_may_see() {
+    let ctx = context().await;
+    let router = Station::new("Test")
+        .resource(categories_resource())
+        .card(Card::value("count", "Categories", |ctx| async move {
+            use sea_orm::{EntityTrait, PaginatorTrait};
+            categories::Entity::find()
+                .count(&ctx.db)
+                .await
+                .map_err(|e| e.to_string())
+        }))
+        .card(Card::bars("split", "Split", |_| async {
+            Ok(vec![("A".to_string(), 2.0), ("B".to_string(), 0.5)])
+        }))
+        .card(Card::value("broken", "Broken", |_| async {
+            Err::<i64, _>("connection to db.internal refused".to_string())
+        }))
+        .card(
+            Card::value("money", "Money", |_| async { Ok("$1") })
+                .authorize(|_, pid| async move { pid == "admin" }),
+        )
+        .authorize(|_, pid| async move { pid == "admin" || pid == "staff" })
+        .mount(Router::new(), &ctx)
+        .unwrap();
+    let app = App { router };
+    app.post(CATEGORIES, json!({ "name": "Mice" })).await;
+    let url = "/admin/api/dashboard";
+
+    let (status, body) = app.get(url).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body["cards"],
+        json!([
+            { "key": "count", "label": "Categories", "data": { "value": 1 } },
+            { "key": "split", "label": "Split", "data": { "bars": [
+                { "label": "A", "value": 2.0 },
+                { "label": "B", "value": 0.5 },
+            ] } },
+            // The reason stays in the log.
+            { "key": "broken", "label": "Broken", "error": "Couldn't load this card" },
+            { "key": "money", "label": "Money", "data": { "value": "$1" } },
+        ])
+    );
+
+    let (_, staff) = app.staff("GET", url, None).await;
+    assert_eq!(staff["cards"].as_array().unwrap().len(), 3);
+    assert_eq!(
+        app.send("GET", url, None, None, None).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        app.send("GET", url, Some("guest"), None, None).await.0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(app.get("/admin/api/meta").await.1["dashboard"], true);
+}
+
+#[tokio::test]
+async fn the_menu_knows_groups_and_icons() {
+    let app = app_with(products_resource().group("Shop").icon("📦")).await;
+    let (_, meta) = app.get("/admin/api/meta").await;
+    assert_eq!(meta["resources"][0]["group"], "Shop");
+    assert_eq!(meta["resources"][0]["icon"], "📦");
+    assert_eq!(meta["resources"][1]["group"], Value::Null);
+    assert_eq!(meta["dashboard"], false);
+}
+
+#[tokio::test]
+async fn refuses_two_cards_with_one_key() {
+    let ctx = context().await;
+    let card = || Card::value("a", "A", |_| async { Ok(1) });
+    let station = Station::new("Test").card(card()).card(card());
+    assert!(station.mount(Router::new(), &ctx).is_err());
 }

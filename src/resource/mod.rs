@@ -36,6 +36,9 @@ pub struct Resource {
     pub(crate) label: String,
     /// The column that names a record.
     pub(crate) title: Option<String>,
+    /// The menu heading it sits under.
+    pub(crate) group: Option<String>,
+    pub(crate) icon: Option<String>,
     pub(crate) fields: Vec<Field>,
     pub(crate) has_many: Vec<HasMany>,
     pub(crate) actions: Vec<CustomAction>,
@@ -67,6 +70,8 @@ impl Resource {
             name: name.to_string(),
             label: label.to_string(),
             title: None,
+            group: None,
+            icon: None,
             fields: Vec::new(),
             has_many: Vec::new(),
             actions: Vec::new(),
@@ -84,6 +89,24 @@ impl Resource {
     #[must_use]
     pub fn title(mut self, column: &str) -> Self {
         self.title = Some(column.to_string());
+        self
+    }
+
+    /// Put it under a heading in the menu, with others of the same group.
+    #[must_use]
+    pub fn group(mut self, group: &str) -> Self {
+        self.group = Some(group.to_string());
+        self
+    }
+
+    /// An emoji shown before its name in the menu.
+    ///
+    /// ```ignore
+    /// .icon("📦")
+    /// ```
+    #[must_use]
+    pub fn icon(mut self, icon: &str) -> Self {
+        self.icon = Some(icon.to_string());
         self
     }
 

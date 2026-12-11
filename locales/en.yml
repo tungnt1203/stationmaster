@@ -14,6 +14,7 @@ actions:
   next: Next
 app:
   resources: Resources
+  dashboard: Dashboard
   loading: Loading…
   no_resources: No resources yet.
 login:
@@ -54,4 +55,5 @@ errors:
   in_use_hidden: "Can't delete: other records use it"
   database: Database error
   not_found: Not found
+  card_failed: Couldn't load this card
   bad_selection: Choose between 1 and 500 items

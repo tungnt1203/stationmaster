@@ -16,13 +16,13 @@ list is done.
 - Field options: help, placeholder, default, show or hide per page
 - Custom actions, on one record or many, with a form if they need input
 - Record titles
+- Menu groups and icons
+- Dashboard with number and bar chart cards
 - Per-resource permissions
 - Translations
 - Generators
 
 ## To do
 
-- **Menu:** group resources, give them icons
-- **Dashboards:** metric cards and charts
 - **File uploads**
 - **Many-to-many**

@@ -26,6 +26,9 @@ export type CustomAction = { key: string; label: string; confirm: boolean; field
 export type Resource = {
   name: string;
   label: string;
+  /** The menu heading it sits under. */
+  group: string | null;
+  icon: string | null;
   fields: Field[];
   has_many: HasMany[];
   scopes: { key: string; label: string }[];
@@ -34,7 +37,9 @@ export type Resource = {
   /** What the signed-in user may do besides reading. */
   can: { create: boolean; update: boolean; delete: boolean };
 };
-export type Meta = { title: string; resources: Resource[] };
+export type Meta = { title: string; resources: Resource[]; dashboard: boolean };
+export type Bar = { label: string; value: number };
+export type Card = { key: string; label: string; error?: string; data?: { value?: unknown; bars?: Bar[] } };
 export type Row = {
   id: number;
   _labels?: Record<string, string>;
