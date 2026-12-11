@@ -9,7 +9,7 @@ use axum::{
 };
 use serde_json::{json, Map, Value};
 
-use super::{auth::Admin, error::Error, locale::Lang, StationState};
+use super::{auth::Admin, error::Error, files, locale::Lang, StationState};
 use crate::{
     resource::{relations, Link, Write},
     Action, Resource,
@@ -200,6 +200,8 @@ async fn update(
     let resource = admin.resource(state, name, Action::Update).await?;
     let mut input = checked(state, &admin.lang, resource, input, write).await?;
     let links = take_links(resource, &mut input);
+    // What the record held before, to clear out files it lets go of.
+    let before = resource.repo.find(&state.ctx.db, id).await?;
     // A patch with nothing to change just returns the record.
     let row = if input.is_empty() {
         resource.repo.find(&state.ctx.db, id).await?
@@ -207,6 +209,9 @@ async fn update(
         resource.repo.update(&state.ctx.db, id, input).await?
     };
     let row = row.ok_or(Error::NotFound)?;
+    if let Some(before) = before {
+        files::discard(state, resource, &before, Some(&row)).await;
+    }
     save_links(state, resource, row, links).await.map(Json)
 }
 
@@ -261,8 +266,14 @@ pub(super) async fn remove(
             Error::InUseHidden
         });
     }
+    let before = target
+        .repo
+        .find(&state.ctx.db, id)
+        .await?
+        .ok_or(Error::NotFound)?;
     relations::unlink(&state.ctx.db, &state.station.resources, target, id).await?;
     if target.repo.delete(&state.ctx.db, id).await? {
+        files::discard(&state, target, &before, None).await;
         Ok(StatusCode::NO_CONTENT)
     } else {
         Err(Error::NotFound)

@@ -26,5 +26,4 @@ list is done.
 
 ## Before a release
 
-- Try it in a real Loco app, with PostgreSQL and local file storage
-- Clean up files left behind when a record is deleted or its file replaced
+- Delete uploads whose form was never saved
