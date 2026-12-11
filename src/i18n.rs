@@ -89,6 +89,19 @@ impl Messages {
         self.get_or(&path, label)
     }
 
+    /// `resources.{resource}.filters.{key}`, else the label written in code.
+    pub fn filter_label(&self, resource: &Resource, key: &str, label: &str) -> String {
+        let path = format!("resources.{}.filters.{key}", resource.name);
+        self.get_or(&path, label)
+    }
+
+    /// `resources.{resource}.options.{key}.{value}`, else the label written in
+    /// code.
+    pub fn option_label(&self, resource: &Resource, key: &str, value: &str, label: &str) -> String {
+        let path = format!("resources.{}.options.{key}.{value}", resource.name);
+        self.get_or(&path, label)
+    }
+
     /// `resources.{resource}.scopes.{key}`, else the label written in code.
     pub fn scope_label(&self, resource: &Resource, key: &str, label: &str) -> String {
         let path = format!("resources.{}.scopes.{key}", resource.name);
@@ -106,11 +119,7 @@ impl Messages {
         translated.help = text("help", &field.help);
         translated.placeholder = text("placeholders", &field.placeholder);
         for choice in &mut translated.options {
-            let key = format!(
-                "resources.{}.options.{}.{}",
-                resource.name, field.key, choice.value
-            );
-            choice.label = self.get_or(&key, &choice.label);
+            choice.label = self.option_label(resource, &field.key, &choice.value, &choice.label);
         }
         translated
     }

@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState } from 'react';
-import { type Choice, endpoint, type Field, request, type Resource } from './api';
+import { type Choice, type CustomFilter, endpoint, type Field, request, type Resource } from './api';
 import { t } from './i18n';
 
 type Option = { value: string; label: string };
@@ -67,9 +67,15 @@ function Filter({ resource, field, value, onChange, onError }: FilterProps) {
         ? field.options
         : choices;
 
+  return <Dropdown label={field.label} options={options} value={value} onChange={onChange} />;
+}
+
+type DropdownProps = { label: string; options: Option[]; value: string; onChange: (value: string) => void };
+
+function Dropdown({ label, options, value, onChange }: DropdownProps) {
   return (
     <label className="flex items-center gap-2 text-sm text-slate-500">
-      {field.label}
+      {label}
       <select className="input w-auto" value={value} onChange={(e) => onChange(e.target.value)}>
         <option value="">{t('list.all')}</option>
         {options.map((o) => (
@@ -77,6 +83,32 @@ function Filter({ resource, field, value, onChange, onError }: FilterProps) {
         ))}
       </select>
     </label>
+  );
+}
+
+/** A typed filter, applied after a pause in typing. */
+function TextFilter({ label, value, onChange }: Omit<DropdownProps, 'options'>) {
+  const [text, setText] = useState(value);
+
+  useEffect(() => {
+    if (text === value) return;
+    const timer = setTimeout(() => onChange(text), 300);
+    return () => clearTimeout(timer);
+  }, [text]);
+
+  return (
+    <label className="flex items-center gap-2 text-sm text-slate-500">
+      {label}
+      <input className="input w-40" type="search" value={text} onChange={(e) => setText(e.target.value)} />
+    </label>
+  );
+}
+
+function Custom({ filter, value, onChange }: { filter: CustomFilter } & Pick<DropdownProps, 'value' | 'onChange'>) {
+  return filter.choices ? (
+    <Dropdown label={filter.label} options={filter.choices} value={value} onChange={onChange} />
+  ) : (
+    <TextFilter label={filter.label} value={value} onChange={onChange} />
   );
 }
 
@@ -97,6 +129,9 @@ export default function Filters({ resource, fields, values, onChange, onError }:
           />
         ),
       )}
+      {resource.filters.map((f) => (
+        <Custom key={f.key} filter={f} value={values[f.key] ?? ''} onChange={(value) => onChange(f.key, value)} />
+      ))}
     </>
   );
 }

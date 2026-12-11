@@ -306,6 +306,35 @@ Field::datetime("created_at").filterable()                  // from … to …
 combine with each other and with search. In the API they're `f.` parameters:
 `?f.status=draft&f.price.from=10&f.created_at.to=2026-01-31`.
 
+### Your own filters
+
+When one column isn't enough, write the condition yourself. The user picks from
+a dropdown, or types:
+
+```rust
+use sea_orm::{ColumnTrait, Condition};
+use stationmaster::CustomFilter;
+
+products::resource()
+    .filter(CustomFilter::select(
+        "stock",
+        "Stock",
+        &[("out", "Sold out"), ("low", "Running low")],
+        |value| match value {
+            "out" => Condition::all().add(products::Column::Stock.eq(0)),
+            _ => Condition::all().add(products::Column::Stock.between(1, 5)),
+        },
+    ))
+    .filter(CustomFilter::text("sku", "SKU starts with", |text| {
+        Condition::all().add(products::Column::Sku.starts_with(text))
+    }))
+```
+
+A dropdown only ever passes one of its choices. Typed text is whatever the user
+wrote: give it to the database as a value, as above, never as part of raw SQL.
+Translate the name with `resources.products.filters.stock`, and the choices with
+`resources.products.options.stock.out`.
+
 ## Validations
 
 Add your own rules to any field. The error shows under the input:

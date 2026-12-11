@@ -9,6 +9,7 @@ list is done.
 - Resources with create, read, update and delete
 - Search, sorting, pagination
 - Filters, including ranges of numbers, dates and times
+- Your own filters
 - `belongs_to` and `has_many`
 - Computed fields
 - Your own validations
@@ -31,6 +32,5 @@ list is done.
 
 ## To do
 
-- Your own filters: you write the condition, the user picks the value
 - History: who changed what, and when
 - A rich text editor

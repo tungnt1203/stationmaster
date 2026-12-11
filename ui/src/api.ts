@@ -27,6 +27,8 @@ export type Field = {
 
 export type HasMany = { resource: string; key: string };
 export type CustomAction = { key: string; label: string; confirm: boolean; fields: Field[] };
+/** A filter the app wrote. Without choices, the user types the value. */
+export type CustomFilter = { key: string; label: string; choices: { value: string; label: string }[] | null };
 export type Resource = {
   name: string;
   label: string;
@@ -38,6 +40,7 @@ export type Resource = {
   sections: { label: string; tab: boolean }[];
   has_many: HasMany[];
   scopes: { key: string; label: string }[];
+  filters: CustomFilter[];
   /** Whether the list can be downloaded as CSV. */
   exportable: boolean;
   /** The custom actions this user may run. */
