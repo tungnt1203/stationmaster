@@ -34,7 +34,8 @@ pub(crate) type UserName = Box<
 pub(crate) struct Event<'a> {
     pub table: String,
     pub id: Id,
-    /// `create`, `update`, `delete` or `action:{key}`.
+    /// `create`, `update`, `delete`, `restore`, `force_delete` or
+    /// `action:{key}`.
     pub action: &'a str,
     pub user_pid: &'a str,
     /// By field: `[before, after]`, or `null` when the values are secret.

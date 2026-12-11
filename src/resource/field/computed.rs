@@ -64,6 +64,9 @@ impl Resource {
         if let Some(title) = &self.title {
             shown.insert("_title".to_string(), record[title].clone());
         }
+        if self.trashed(&record) {
+            shown.insert("_trashed".to_string(), Value::Bool(true));
+        }
         if let Some(column) = &self.lock {
             shown.insert("_version".to_string(), record[column].clone());
         }

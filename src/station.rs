@@ -263,7 +263,7 @@ impl Station {
                     resource.name
                 )));
             }
-            if let Some(wrong) = resource.bad_lock() {
+            if let Some(wrong) = resource.bad_lock().or_else(|| resource.bad_trash()) {
                 return Err(Error::Message(format!(
                     "admin resource `{}`: {wrong}",
                     resource.name

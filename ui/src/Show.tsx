@@ -8,6 +8,7 @@ import List from './List';
 import { listPage } from './listUrl';
 import Notice from './Notice';
 import Sections from './Sections';
+import TrashButtons from './TrashButtons';
 
 type Props = { resource: Resource; resources: Resource[]; id: string; onError: (e: unknown) => void };
 
@@ -29,7 +30,8 @@ export default function Show({ resource, resources, id, onError }: Props) {
   };
 
   const remove = () => {
-    if (!window.confirm(t('list.confirm_delete', { id }))) return;
+    const question = resource.trash ? 'list.confirm_trash' : 'list.confirm_delete';
+    if (!window.confirm(t(question, { id }))) return;
     request(endpoint(resource, id), 'DELETE')
       .then(() => {
         location.hash = listPage(resource.name);
@@ -43,14 +45,34 @@ export default function Show({ resource, resources, id, onError }: Props) {
         <h1 className="text-2xl font-semibold">{titleOf(resource, id, row)}</h1>
         <div className="flex flex-wrap gap-2">
           <a href={listPage(resource.name)} className="btn">{t('actions.back')}</a>
-          {row && <Actions resource={resource} ids={[row.id]} only={row._can?.actions} onDone={done} onError={onError} />}
-          {can?.delete && (
-            <button type="button" className="btn-danger" onClick={remove}>{t('actions.delete')}</button>
+          {row?._trashed ? (
+            <TrashButtons
+              resource={resource}
+              ids={[row.id]}
+              can={row._can ?? { restore: resource.can.update, delete: resource.can.delete }}
+              onDone={(gone) => {
+                if (gone) location.hash = listPage(resource.name);
+                else load();
+              }}
+              onError={onError}
+            />
+          ) : (
+            <>
+              {row && <Actions resource={resource} ids={[row.id]} only={row._can?.actions} onDone={done} onError={onError} />}
+              {can?.delete && (
+                <button type="button" className="btn-danger" onClick={remove}>{t('actions.delete')}</button>
+              )}
+              {can?.update && <a href={`${base}/${id}/edit`} className="btn-primary">{t('actions.edit')}</a>}
+            </>
           )}
-          {can?.update && <a href={`${base}/${id}/edit`} className="btn-primary">{t('actions.edit')}</a>}
         </div>
       </div>
       <Notice message={notice} />
+      {row?._trashed && (
+        <p className="mb-4 rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          {t('list.in_trash')}
+        </p>
+      )}
       {row && (
         <Sections
           resource={resource}

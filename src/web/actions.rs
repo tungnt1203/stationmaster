@@ -61,7 +61,7 @@ pub(super) async fn run(
     let mut refused = Vec::new();
     for record in &found {
         let may = resource.allows_record(&state.ctx, &admin.pid, action.requires, record);
-        if !may.await {
+        if resource.trashed(record) || !may.await {
             refused.extend(Id::from_json(&record["id"]));
         }
     }

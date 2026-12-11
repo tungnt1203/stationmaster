@@ -3,6 +3,8 @@ language:
 actions:
   new: Thêm mới
   export: Xuất CSV
+  restore: Khôi phục
+  delete_forever: Xoá vĩnh viễn
   save: Lưu
   cancel: Huỷ
   delete: Xoá
@@ -42,6 +44,12 @@ list:
   page: "Trang %{page}/%{total}"
   actions: Thao tác
   confirm_delete: "Xoá mục #%{id}?"
+  confirm_trash: "Chuyển mục #%{id} vào thùng rác?"
+  confirm_forever: "Xoá vĩnh viễn mục #%{id}? Không thể hoàn tác."
+  confirm_restore_selected: "Khôi phục %{count} mục?"
+  confirm_forever_selected: "Xoá vĩnh viễn %{count} mục? Không thể hoàn tác."
+  trash: Thùng rác
+  in_trash: Bản ghi này đang ở trong thùng rác.
 form:
   new_title: "Thêm %{resource}"
   edit_title: "Sửa %{resource} #%{id}"
@@ -63,6 +71,8 @@ history:
   create: đã tạo
   update: đã sửa
   delete: đã xoá
+  restore: đã khôi phục
+  force_delete: đã xoá vĩnh viễn
   action: "đã chạy “%{action}”"
   changed: đã đổi
 editor:

@@ -9,6 +9,7 @@ mod list;
 mod lock;
 pub(crate) mod relations;
 mod section;
+mod trash;
 
 use std::{marker::PhantomData, str::FromStr, sync::Arc};
 
@@ -55,6 +56,8 @@ pub struct Resource {
     per_page: Option<u64>,
     /// Set by [`Resource::lock_version`]: the column that tells versions apart.
     pub(crate) lock: Option<String>,
+    /// Set by [`Resource::soft_delete`]: the column that marks deleted records.
+    pub(crate) trash: Option<String>,
     /// `None` allows everything.
     rule: Option<access::Rule>,
     /// Set by [`Resource::authorize_record`].
@@ -102,6 +105,7 @@ impl Resource {
             sort: None,
             per_page: None,
             lock: None,
+            trash: None,
             rule: None,
             record_rule: None,
             row_rule: None,

@@ -70,9 +70,10 @@ pub(crate) async fn choices(
     let rows = match wanted {
         Wanted::Matching(text) => {
             let column = &target.display;
+            let offered = other.live(reach);
             other
                 .repo
-                .matching(db, column, &text, CHOICES, reach)
+                .matching(db, column, &text, CHOICES, &offered)
                 .await?
         }
         Wanted::These(ids) => other.repo.pick(db, Some(ids), CHOICES, reach).await?,
@@ -233,7 +234,8 @@ pub(crate) async fn keep_unseen(
 }
 
 /// Messages, by field, for foreign keys in `input` that point at nothing the
-/// user can reach. What the record already pointed at `before` may stay.
+/// user can reach, or at what's in the trash. What the record already pointed
+/// at `before` may stay.
 pub(crate) async fn missing_references(
     db: &DatabaseConnection,
     resources: &[Resource],
@@ -249,21 +251,27 @@ pub(crate) async fn missing_references(
             continue;
         };
         let reach = reachable(targets, &target.resource);
-        let mut ids = ids_in(value);
-        if let (Some(before), false) = (before, matches!(reach, Rows::All)) {
-            let held = ids_in(&before[&field.key]);
-            ids.retain(|id| !held.contains(id));
-        }
         let Some(other) = find(resources, &target.resource) else {
             continue;
         };
+        let mut ids = ids_in(value);
+        let limited = !matches!(reach, Rows::All) || other.trash.is_some();
+        if let (Some(before), true) = (before, limited) {
+            let held = ids_in(&before[&field.key]);
+            ids.retain(|id| !held.contains(id));
+        }
         if ids.is_empty() {
             continue;
         }
         let wanted = ids.len();
         // A number can't be looked up among UUIDs, nor the other way round.
         let found = if ids.iter().all(|id| other.takes(*id)) {
-            other.repo.pick(db, Some(ids), CHOICES, reach).await?.len()
+            let offered = other.live(reach);
+            other
+                .repo
+                .pick(db, Some(ids), CHOICES, &offered)
+                .await?
+                .len()
         } else {
             0
         };
