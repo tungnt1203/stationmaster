@@ -2048,3 +2048,81 @@ async fn abandoned_uploads_can_be_swept_from_disk() {
     sweeps_only_what_no_record_holds(App { router }, ctx).await;
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+fn ranged_products() -> Resource {
+    Resource::new::<products::Entity, products::ActiveModel>("products", "Products")
+        .field(Field::text("name").sortable())
+        .field(Field::number("price").filterable())
+        .field(Field::select("status", &[("draft", "Draft")]))
+        .field(Field::datetime("created_at").filterable())
+}
+
+/// The names a filtered list holds, in order.
+async fn listed(app: &App, query: &str) -> Vec<String> {
+    let (status, body) = app.get(&format!("{PRODUCTS}?sort=name&{query}")).await;
+    assert_eq!(status, StatusCode::OK, "{query}: {body}");
+    body["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["name"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[tokio::test]
+async fn filters_numbers_by_range() {
+    let app = app_with(ranged_products()).await;
+    for (name, price) in [("a", 5), ("b", 10), ("c", 20)] {
+        app.post(
+            PRODUCTS,
+            json!({ "name": name, "price": price, "status": "draft" }),
+        )
+        .await;
+    }
+    assert_eq!(listed(&app, "f.price.from=10").await, ["b", "c"]);
+    assert_eq!(listed(&app, "f.price.to=10").await, ["a", "b"]);
+    assert_eq!(listed(&app, "f.price.from=6&f.price.to=19").await, ["b"]);
+    assert_eq!(listed(&app, "f.price.from=&f.price.to=").await.len(), 3);
+
+    for bad in [
+        "f.price=10",
+        "f.price.from=cheap",
+        "f.price.from=1.5",
+        "f.price.near=10",
+        "f.name.from=a",
+    ] {
+        let (status, body) = app.get(&format!("{PRODUCTS}?{bad}")).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{bad}: {body}");
+    }
+}
+
+#[tokio::test]
+async fn filters_times_by_range_however_sqlite_wrote_them() {
+    let ctx = context().await;
+    let router = Station::new("Test")
+        .resource(ranged_products())
+        .authorize(|_, _| async { true })
+        .mount(Router::new(), &ctx)
+        .unwrap();
+    let app = App { router };
+    // As the database's own default writes them, and as the app does.
+    ctx.db
+        .execute_unprepared(
+            "INSERT INTO products (name, price, status, created_at) VALUES \
+             ('before', 1, 'draft', '2026-01-30 23:59:59'), \
+             ('database', 1, 'draft', '2026-01-31 08:00:00'), \
+             ('app', 1, 'draft', '2026-01-31T20:00:00+00:00'), \
+             ('after', 1, 'draft', '2026-02-01 00:00:00')",
+        )
+        .await
+        .unwrap();
+
+    let day = "f.created_at.from=2026-01-31&f.created_at.to=2026-01-31";
+    assert_eq!(listed(&app, day).await, ["app", "database"]);
+    // A day in UTC+7 starts and ends seven hours earlier.
+    let local =
+        "f.created_at.from=2026-01-30T17:00:00.000Z&f.created_at.to=2026-01-31T16:59:59.999Z";
+    assert_eq!(listed(&app, local).await, ["before", "database"]);
+    let (status, _) = app.get(&format!("{PRODUCTS}?f.created_at.from=soon")).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+}

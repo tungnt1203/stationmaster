@@ -27,6 +27,8 @@ login:
 list:
   search: Tìm kiếm
   all: Tất cả
+  from: Từ
+  to: Đến
   empty: Không có dữ liệu.
   selected: "Đã chọn %{count}"
   select_all: Chọn tất cả

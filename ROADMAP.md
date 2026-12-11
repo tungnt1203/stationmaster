@@ -7,7 +7,8 @@ list is done.
 ## Done
 
 - Resources with create, read, update and delete
-- Search, sorting, pagination, filters
+- Search, sorting, pagination
+- Filters, including ranges of numbers, dates and times
 - `belongs_to` and `has_many`
 - Computed fields
 - Your own validations
@@ -27,3 +28,9 @@ list is done.
 - Per-resource permissions
 - Translations
 - Generators
+
+## To do
+
+- Your own filters: you write the condition, the user picks the value
+- History: who changed what, and when
+- A rich text editor

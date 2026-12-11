@@ -213,8 +213,9 @@ impl Field {
         self
     }
 
-    /// Let the list be narrowed to one value of this field. For `select`,
-    /// `boolean` and `belongs_to` fields.
+    /// Let the list be narrowed by this field: to one value of a `select`,
+    /// `boolean` or `belongs_to`, or to a range of a `number`, `date` or
+    /// `datetime`.
     #[must_use]
     pub fn filterable(mut self) -> Self {
         self.filterable = true;

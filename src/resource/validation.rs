@@ -147,7 +147,7 @@ fn is_email(text: &str) -> bool {
 }
 
 /// A real calendar day written `YYYY-MM-DD`.
-fn is_date(text: &str) -> bool {
+pub(super) fn is_date(text: &str) -> bool {
     let parts: Vec<_> = text.split('-').collect();
     let [year, month, day] = parts[..] else {
         return false;

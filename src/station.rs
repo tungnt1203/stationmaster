@@ -282,7 +282,7 @@ impl Station {
             {
                 return Err(Error::Message(format!(
                     "admin resource `{}`: field `{}` can't be filterable, only `select`, \
-                     `boolean` and `belongs_to` fields can",
+                     `boolean`, `belongs_to`, `number`, `date` and `datetime` fields can",
                     resource.name, field.key
                 )));
             }

@@ -293,15 +293,18 @@ Everyone let into the panel sees every card. Limit one with
 
 ## Filters
 
-Mark a `select`, `boolean` or `belongs_to` field and the list gets a dropdown
-for it:
+Mark a field and the list gets a filter for it:
 
 ```rust
-Field::select("status", &[("draft", "Draft")]).filterable()
+Field::select("status", &[("draft", "Draft")]).filterable() // a dropdown
+Field::number("price").filterable()                         // from … to …
+Field::datetime("created_at").filterable()                  // from … to …
 ```
 
-Filters combine with each other and with search. In the API they're `f.`
-parameters: `?f.status=draft&f.category_id=3`.
+`select`, `boolean` and `belongs_to` fields get a dropdown; `number`, `date` and
+`datetime` fields get a range, either end of which may be left empty. Filters
+combine with each other and with search. In the API they're `f.` parameters:
+`?f.status=draft&f.price.from=10&f.created_at.to=2026-01-31`.
 
 ## Validations
 
