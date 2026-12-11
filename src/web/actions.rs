@@ -7,7 +7,7 @@ use axum::{
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
-use super::{auth::Admin, error::Error, StationState};
+use super::{auth::Admin, error::Error, history, StationState};
 use crate::{resource::validate_input, Action};
 
 /// Most records one run may cover.
@@ -51,8 +51,12 @@ pub(super) async fn run(
     let input = validate_input(resource, &action.fields, &input, &admin.lang.messages)
         .map_err(Error::Invalid)?;
     let message = action
-        .run(state.ctx.clone(), ids, input)
+        .run(state.ctx.clone(), ids.clone(), input)
         .await
         .map_err(Error::ActionFailed)?;
+    let done = format!("action:{key}");
+    for id in ids {
+        history::record(&state, &admin, resource, id, &done, None).await;
+    }
     Ok(Json(json!({ "message": message })))
 }

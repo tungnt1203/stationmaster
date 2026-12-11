@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import Actions from './Actions';
 import { endpoint, request, type Resource, type Row, titleOf } from './api';
 import { Value } from './fields';
+import History from './History';
 import { t } from './i18n';
 import List from './List';
 import Notice from './Notice';
@@ -63,6 +64,7 @@ export default function Show({ resource, resources, id, onError }: Props) {
           )}
         />
       )}
+      {row && resource.history && <History resource={resource} id={id} version={row} onError={onError} />}
       {row &&
         resource.has_many.map(({ resource: name, key }) => {
           const child = resources.find((r) => r.name === name);

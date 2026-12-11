@@ -1,4 +1,5 @@
 mod entity;
+mod history;
 mod install;
 mod project;
 mod resource;
@@ -12,6 +13,7 @@ Run inside a Loco app:
 
   cargo stationmaster install           add the panel to the app
   cargo stationmaster resource <name>   manage a table, e.g. `resource product`
+  cargo stationmaster history           keep track of who changed what
 ";
 
 fn main() -> ExitCode {
@@ -25,6 +27,7 @@ fn main() -> ExitCode {
     let result = project::Project::find().and_then(|project| match args[..] {
         ["install"] => install::run(&project),
         ["resource", name] => resource::run(&project, name),
+        ["history"] => history::run(&project),
         _ => Err(USAGE.to_string()),
     });
 

@@ -20,6 +20,7 @@
 //! is set, nobody is let in.
 
 mod card;
+mod history;
 mod i18n;
 mod repo;
 mod resource;

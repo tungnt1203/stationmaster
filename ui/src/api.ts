@@ -43,6 +43,8 @@ export type Resource = {
   filters: CustomFilter[];
   /** Whether the list can be downloaded as CSV. */
   exportable: boolean;
+  /** Whether records show who changed them. */
+  history: boolean;
   /** The custom actions this user may run. */
   actions: CustomAction[];
   /** What the signed-in user may do besides reading. */

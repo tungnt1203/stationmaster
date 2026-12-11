@@ -10,6 +10,7 @@ list is done.
 - Search, sorting, pagination
 - Filters, including ranges of numbers, dates and times
 - Your own filters
+- History: who changed what, and when
 - `belongs_to` and `has_many`
 - Computed fields
 - Your own validations
@@ -32,5 +33,4 @@ list is done.
 
 ## To do
 
-- History: who changed what, and when
 - A rich text editor

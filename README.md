@@ -263,6 +263,27 @@ every row matching the current search, filters and scope, in the current order,
 up to 10,000. Foreign keys and choices are written by name, and passwords are
 left out.
 
+## History
+
+See who changed what, and when:
+
+```sh
+cargo stationmaster history   # with your database running
+```
+
+That creates an `admin_changes` table and adds it to your panel:
+
+```rust
+Station::new("My App")
+    .history::<admin_changes::Entity, admin_changes::ActiveModel>()
+    .user_name(user_name) // async fn(AppContext, user_pid: String) -> Option<String>
+```
+
+Each record's page then lists its last 50 events: created, edited (with the old
+and new values), or an action run on it. A password is only noted as changed.
+Only what's done through the panel is recorded, and deleting a record keeps its
+rows in the table, though there's no page left to show them.
+
 ## Menu
 
 Group resources under headings and give them an emoji:

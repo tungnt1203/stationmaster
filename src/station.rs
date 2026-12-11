@@ -1,15 +1,24 @@
 use std::{
     collections::{HashMap, HashSet},
     future::Future,
+    marker::PhantomData,
     path::Path,
     pin::Pin,
+    str::FromStr,
     sync::Arc,
     time::{Duration, SystemTime},
 };
 
 use loco_rs::{app::AppContext, Error, Result};
+use sea_orm::{ActiveModelBehavior, ActiveModelTrait, EntityTrait, IntoActiveModel, TryIntoModel};
+use serde::{de::DeserializeOwned, Serialize};
 
-use crate::{i18n, resource::relations, web, Card, Kind, Resource};
+use crate::{
+    history, i18n,
+    repo::{Repo, SeaRepo},
+    resource::relations,
+    web, Card, Kind, Resource,
+};
 
 type Authorize =
     Box<dyn Fn(AppContext, String) -> Pin<Box<dyn Future<Output = bool> + Send>> + Send + Sync>;
@@ -23,6 +32,9 @@ pub struct Station {
     pub(crate) cards: Vec<Card>,
     /// The app's own JavaScript.
     pub(crate) scripts: Vec<String>,
+    /// The table of who changed what.
+    pub(crate) history: Option<Arc<dyn Repo>>,
+    pub(crate) user_name: Option<history::UserName>,
     pub(crate) authorize: Authorize,
 }
 
@@ -35,6 +47,8 @@ impl Station {
             resources: Vec::new(),
             cards: Vec::new(),
             scripts: Vec::new(),
+            history: None,
+            user_name: None,
             authorize: Box::new(|_, _| Box::pin(async { false })),
         }
     }
@@ -85,6 +99,42 @@ impl Station {
     #[must_use]
     pub fn script(mut self, javascript: &str) -> Self {
         self.scripts.push(javascript.to_string());
+        self
+    }
+
+    /// Keep a history of what's done through the panel, and show it on each
+    /// record's page. The entity's table needs `id`, `subject_table`,
+    /// `subject_id`, `action`, `user_pid`, `changes` (nullable JSON) and
+    /// `created_at`; `cargo stationmaster history` creates it.
+    ///
+    /// ```ignore
+    /// .history::<admin_changes::Entity, admin_changes::ActiveModel>()
+    /// ```
+    #[must_use]
+    pub fn history<E, A>(mut self) -> Self
+    where
+        E: EntityTrait,
+        E::Column: FromStr,
+        E::Model: Serialize + DeserializeOwned + IntoActiveModel<A> + Send + Sync,
+        A: ActiveModelTrait<Entity = E>
+            + ActiveModelBehavior
+            + TryIntoModel<E::Model>
+            + Send
+            + 'static,
+    {
+        self.history = Some(Arc::new(SeaRepo::<E, A>(PhantomData)));
+        self
+    }
+
+    /// What the history calls a user, given their `pid`. Without it, or when
+    /// it returns `None`, the `pid` itself is shown.
+    #[must_use]
+    pub fn user_name<F, Fut>(mut self, name: F) -> Self
+    where
+        F: Fn(AppContext, String) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Option<String>> + Send + 'static,
+    {
+        self.user_name = Some(Box::new(move |ctx, pid| Box::pin(name(ctx, pid))));
         self
     }
 
@@ -144,7 +194,7 @@ impl Station {
     /// actions, scopes, panels, tabs or cards share a key, a custom filter's key
     /// is also a field's or holds a `.`, a many-to-many names a column its
     /// join table doesn't have, an action asks for a relation, file or
-    /// computed field, a field names a component but there's no script, or the
+    /// computed field, the history table lacks a column, a field names a component but there's no script, or the
     /// title isn't a column that may be shown.
     pub fn mount(mut self, router: axum::Router, ctx: &AppContext) -> Result<axum::Router> {
         self.check_declarations()?;
@@ -163,6 +213,16 @@ impl Station {
                 "admin card `{}` is added twice",
                 card.key
             )));
+        }
+        if let Some(history) = &self.history {
+            if let Some(column) = std::iter::once("id")
+                .chain(history::COLUMNS)
+                .find(|c| history.nullable(c).is_none())
+            {
+                return Err(Error::Message(format!(
+                    "admin history: no column `{column}`"
+                )));
+            }
         }
         let mut names = HashSet::new();
         for resource in &self.resources {

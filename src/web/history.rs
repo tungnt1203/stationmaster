@@ -1,0 +1,105 @@
+//! Writing down what users do, and showing it.
+
+use axum::{
+    extract::{Path, State},
+    Json,
+};
+use serde_json::{json, Map, Value};
+
+use super::{auth::Admin, error::Error, StationState};
+use crate::{history, Action, Field, Kind, Resource};
+
+/// Note that `admin` did `action` to a record, if the app keeps a history.
+///
+/// The change is already saved, so a failure here is logged, not returned.
+pub(super) async fn record(
+    state: &StationState,
+    admin: &Admin,
+    resource: &Resource,
+    id: i64,
+    action: &str,
+    changes: Option<Map<String, Value>>,
+) {
+    let Some(repo) = &state.station.history else {
+        return;
+    };
+    let event = history::Event {
+        table: resource.repo.table(),
+        id,
+        action,
+        user_pid: &admin.pid,
+        changes,
+    };
+    if let Err(error) = history::record(&**repo, &state.ctx.db, event).await {
+        tracing::error!(target: "loco_rs::stationmaster", %error, "couldn't write to the admin history");
+    }
+}
+
+/// Whether the history may mention a change to `field`: if the record's page
+/// shows it, or it's a password, whose change comes without its values.
+fn listed(field: &Field) -> bool {
+    field.on_show || field.kind == Kind::Password
+}
+
+/// What has happened to one record, newest first.
+pub(super) async fn show(
+    admin: Admin,
+    State(state): State<StationState>,
+    Path((name, id)): Path<(String, i64)>,
+) -> Result<Json<Vec<Value>>, Error> {
+    let resource = admin.resource(&state, &name, Action::Read).await?;
+    let repo = state.station.history.as_ref().ok_or(Error::NotFound)?;
+    resource
+        .repo
+        .find(&state.ctx.db, id)
+        .await?
+        .ok_or(Error::NotFound)?;
+    let rows = history::of(&**repo, &state.ctx.db, resource.repo.table(), id).await?;
+    let names = history::names(&state.ctx, state.station.user_name.as_ref(), &rows).await;
+
+    let entries = rows
+        .iter()
+        .map(|row| {
+            let stored = row["action"].as_str().unwrap_or_default();
+            let (action, label) = match stored.strip_prefix("action:") {
+                Some(key) => {
+                    let written = resource.actions.iter().find(|a| a.key == key);
+                    let label = written.map_or_else(
+                        || key.to_string(),
+                        |a| admin.lang.messages.action_label(resource, key, &a.label),
+                    );
+                    ("action", Some(label))
+                }
+                None => (stored, None),
+            };
+            // Only what this resource shows: the table may hold changes made
+            // through another one that shows more.
+            let changes: Map<String, Value> = row["changes"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .filter(|(key, _)| resource.fields.iter().any(|f| &f.key == *key && listed(f)))
+                .map(|(key, change)| {
+                    // A column another resource shows as text may be this
+                    // one's password.
+                    let secret = resource
+                        .fields
+                        .iter()
+                        .any(|f| &f.key == key && f.kind == Kind::Password);
+                    let change = if secret { Value::Null } else { change.clone() };
+                    (key.clone(), change)
+                })
+                .collect();
+            let pid = row["user_pid"].as_str().unwrap_or_default();
+            json!({
+                "id": row["id"],
+                "action": action,
+                "label": label,
+                "user": names.get(pid).map_or(pid, String::as_str),
+                "at": row["created_at"],
+                "changes": changes,
+            })
+        })
+        .collect();
+    Ok(Json(entries))
+}
