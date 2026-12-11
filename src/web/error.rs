@@ -40,6 +40,8 @@ pub(super) enum Error {
     OutsideRows,
     /// The database already has such a record.
     Duplicate,
+    /// The record was changed after the user last saw it.
+    Stale,
     /// What was uploaded as a picture isn't one the panel takes.
     NotAPicture,
     /// The app's storage refused.
@@ -55,6 +57,7 @@ impl From<Failure> for Error {
             Failure::Invalid(errors) => Self::Invalid(errors),
             Failure::OutsideRows => Self::OutsideRows,
             Failure::Duplicate => Self::Duplicate,
+            Failure::Stale => Self::Stale,
             Failure::Rejected(message) => Self::ActionFailed(message),
             Failure::InUse { by, count } => Self::InUse { by, count },
             Failure::InUseHidden => Self::InUseHidden,
@@ -82,7 +85,7 @@ impl Error {
             | Self::NotAPicture
             | Self::OutsideRows
             | Self::Duplicate => StatusCode::UNPROCESSABLE_ENTITY,
-            Self::InUse { .. } | Self::InUseHidden => StatusCode::CONFLICT,
+            Self::InUse { .. } | Self::InUseHidden | Self::Stale => StatusCode::CONFLICT,
             Self::Database(_) | Self::Storage(_) => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
@@ -105,6 +108,7 @@ impl Error {
             Self::NotAPicture => text("errors.not_a_picture"),
             Self::OutsideRows => text("errors.outside_rows"),
             Self::Duplicate => text("errors.duplicate"),
+            Self::Stale => text("errors.stale"),
             Self::InUse { by, count } => lang.messages.t(
                 "errors.in_use",
                 &[

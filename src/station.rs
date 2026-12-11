@@ -263,6 +263,12 @@ impl Station {
                     resource.name
                 )));
             }
+            if let Some(wrong) = resource.bad_lock() {
+                return Err(Error::Message(format!(
+                    "admin resource `{}`: {wrong}",
+                    resource.name
+                )));
+            }
             let stored = resource.fields.iter().filter(|f| f.stored());
             let columns = std::iter::once("id").chain(stored.map(|f| &*f.key));
             for column in columns {

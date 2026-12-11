@@ -25,6 +25,10 @@ impl Actor<'_> {
         let links = take_links(resource, &mut input);
         let input = resource.saving(self.ctx, self.pid, None, input).await?;
         self.check_unique(whole, &input, None).await?;
+        let mut input = input;
+        if let Some(column) = &whole.lock {
+            input.insert(column.clone(), whole.next_version(column, None));
+        }
         let reach = self.rows(resource).await;
         let columns: Vec<String> = input.keys().cloned().collect();
         let row = resource
@@ -42,7 +46,8 @@ impl Actor<'_> {
     }
 
     /// Edit record `id`, replacing it or patching it as `write` says, and
-    /// return it as stored.
+    /// return it as stored. A `_version` in the input is the version the user
+    /// was looking at.
     pub(crate) async fn update(
         &self,
         name: &str,
@@ -64,6 +69,15 @@ impl Actor<'_> {
             .await?
             .ok_or(Failure::NotFound)?;
         relations::load_links(&self.ctx.db, whole, std::slice::from_mut(&mut before)).await?;
+        let expected = whole.lock.as_deref().and_then(|column| {
+            let seen = input.get("_version").filter(|v| !v.is_null())?;
+            Some((column, seen.clone()))
+        });
+        // Said before anything else: what's wrong with the input may not be,
+        // once they've seen the record as it is now.
+        if matches!(&expected, Some((column, seen)) if before[*column] != *seen) {
+            return Err(Failure::Stale);
+        }
         let mut input = self.checked(resource, input, write, Some(&before)).await?;
         let links = take_links(resource, &mut input);
         let input = resource
@@ -71,6 +85,12 @@ impl Actor<'_> {
             .await?;
         self.check_unique(whole, &input, Some((id, &before)))
             .await?;
+        let mut input = input;
+        if let Some(column) = &whole.lock {
+            if !input.is_empty() || !links.is_empty() {
+                input.insert(column.clone(), whole.next_version(column, Some(&before)));
+            }
+        }
         // A patch with nothing to change just returns the record.
         let row = if input.is_empty() {
             resource
@@ -80,15 +100,17 @@ impl Actor<'_> {
                 .ok_or(Failure::NotFound)?
         } else {
             let columns: Vec<String> = input.keys().cloned().collect();
+            let expected = expected.as_ref().map(|(column, seen)| (*column, seen));
             match resource
                 .repo
-                .update(&self.ctx.db, id, input, &reach)
+                .update(&self.ctx.db, id, input, &reach, expected)
                 .await
                 .map_err(|e| self.write_failed(whole, &columns, e))?
             {
                 Written::Saved(row) => row,
                 Written::NotFound => return Err(Failure::NotFound),
                 Written::Outside => return Err(Failure::OutsideRows),
+                Written::Stale => return Err(Failure::Stale),
             }
         };
         let row = self.save_links(whole, row, links).await?;

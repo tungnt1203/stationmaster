@@ -340,6 +340,28 @@ Hooks run when the panel creates, edits or deletes a record, not for custom
 actions. For rules that must hold however a row is written, use SeaORM's
 `ActiveModelBehavior`.
 
+## Edit conflicts
+
+Two people open the same record; both save. Without this, the second save
+silently undoes the first. Name a column that tells versions apart:
+
+```rust
+products::resource().lock_version("updated_at")
+```
+
+The second person is then told what changed while they were editing, and chooses
+to load that version or save theirs over it.
+
+The column is a timestamp, set on every save, or an integer, counted up on every
+save. The panel writes it, so it can't be a field the form edits.
+
+Over the API, records come with `_version`. Send it back with a `PUT` or `PATCH`
+and an out-of-date one is refused with status 409; without it nothing is
+checked.
+
+Only changes that move the column are noticed. If your own code writes the
+table, custom actions included, have it move the column too.
+
 ## History
 
 See who changed what, and when:

@@ -15,6 +15,12 @@ type Props = {
 
 const jsonText = (value: unknown) => (value === null ? '' : JSON.stringify(value, null, 2));
 
+/** A loaded record as the form edits it: JSON as text. */
+const editable = (fields: Field[], row: Row): Record<string, unknown> => ({
+  ...row,
+  ...Object.fromEntries(fields.filter((f) => f.kind === 'json').map((f) => [f.key, jsonText(row[f.key])])),
+});
+
 /** What a new record's form starts with. */
 const defaults = (fields: Field[]) =>
   Object.fromEntries(
@@ -43,27 +49,29 @@ export default function Form({ resource, id, start, onError }: Props) {
   const [saved, setSaved] = useState<Row>();
   // The heading keeps the saved title while the user edits.
   const [title, setTitle] = useState<string>();
+  // The record as someone else saved it while this form was open.
+  const [theirs, setTheirs] = useState<Row>();
+
+  const show = (row: Row) => {
+    setSaved(row);
+    if (row._title) setTitle(titleOf(resource, id!, row));
+    setValues(editable(fields, row));
+  };
 
   useEffect(() => {
     if (!id) return;
-    request<Row>(endpoint(resource, id))
-      .then((row) => {
-        setSaved(row);
-        if (row._title) setTitle(titleOf(resource, id, row));
-        // JSON is edited as text.
-        const json = fields.filter((f) => f.kind === 'json');
-        setValues({ ...row, ...Object.fromEntries(json.map((f) => [f.key, jsonText(row[f.key])])) });
-      })
-      .catch(onError);
+    request<Row>(endpoint(resource, id)).then(show).catch(onError);
   }, []);
 
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
+  /** Save what's in the form over `version` of the record. */
+  const save = (version?: unknown) => {
     setSaving(true);
     setErrors({});
     setRefusal('');
+    setTheirs(undefined);
     const unchanged = (f: Field) => f.kind === 'file' && saved && values?.[f.key] === saved[f.key];
     const body = { ...values };
+    if (version !== undefined) body._version = version;
     for (const f of fields.filter(unchanged)) delete body[f.key];
     request<Row>(endpoint(resource, id), id ? 'PUT' : 'POST', body)
       .then((row) => {
@@ -71,6 +79,10 @@ export default function Form({ resource, id, start, onError }: Props) {
         location.hash = parent ?? `${base}/${row.id}`;
       })
       .catch((e) => {
+        // Changed meanwhile: fetch it, to say what's different.
+        if (id && e instanceof ApiError && e.status === 409) {
+          return request<Row>(endpoint(resource, id)).then(setTheirs).catch(onError);
+        }
         if (!(e instanceof ApiError && e.status === 422)) return onError(e);
         const wrong = Object.entries(e.fields);
         setErrors(e.fields);
@@ -80,6 +92,15 @@ export default function Form({ resource, id, start, onError }: Props) {
       })
       .finally(() => setSaving(false));
   };
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    save();
+  };
+
+  /** The fields they changed since this form loaded the record. */
+  const changed =
+    theirs && saved ? fields.filter((f) => JSON.stringify(theirs[f.key]) !== JSON.stringify(saved[f.key])) : [];
 
   return (
     <>
@@ -121,12 +142,36 @@ export default function Form({ resource, id, start, onError }: Props) {
                       />
                       {f.help && <p className="mt-1 text-sm text-slate-500">{f.help}</p>}
                       {errors[f.key] && <p role="alert" className="mt-1 text-sm text-red-600">{errors[f.key]}</p>}
+                      {changed.includes(f) && <p className="mt-1 text-sm text-amber-700">{t('conflict.field')}</p>}
                     </fieldset>
                   </div>
                 ))}
               </div>
             )}
           />
+          {theirs && (
+            <div role="alert" className="rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+              <p className="font-medium">{t('conflict.title')}</p>
+              {changed.length > 0 && (
+                <p className="mt-1">{t('conflict.changed', { fields: changed.map((f) => f.label).join(', ') })}</p>
+              )}
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => {
+                    show(theirs);
+                    setTheirs(undefined);
+                  }}
+                >
+                  {t('conflict.reload')}
+                </button>
+                <button type="button" className="btn" disabled={saving} onClick={() => save(theirs._version)}>
+                  {t('conflict.overwrite')}
+                </button>
+              </div>
+            </div>
+          )}
           {refusal && (
             <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
               {refusal}

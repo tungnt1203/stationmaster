@@ -67,6 +67,8 @@ export type Row = {
   _labels?: Record<string, string | string[]>;
   /** What to call the record, if its resource names a column for that. */
   _title?: unknown;
+  /** Which version this is, if its resource notices edit conflicts. */
+  _version?: unknown;
 } & Record<string, unknown>;
 export type Choice = { id: Id; label: string };
 export type List = { rows: Row[]; total: number; page: number; total_pages: number };

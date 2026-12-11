@@ -38,6 +38,8 @@ pub(crate) enum Written {
     NotFound,
     /// It would have left the rows the user may reach, so nothing was saved.
     Outside,
+    /// The row isn't the version the change was made to.
+    Stale,
 }
 
 /// What a filtered column has to satisfy.
@@ -61,6 +63,8 @@ pub(crate) trait Repo: Send + Sync {
     /// Whether `column` holds UUIDs.
     fn is_uuid(&self, column: &str) -> bool;
     fn is_text(&self, column: &str) -> bool;
+    /// For a timestamp column, whether it keeps a time zone; else `None`.
+    fn time_zoned(&self, column: &str) -> Option<bool>;
     async fn list(&self, db: &DatabaseConnection, query: Query)
         -> Result<(Vec<Value>, u64), DbErr>;
     async fn find(
@@ -116,12 +120,15 @@ pub(crate) trait Repo: Send + Sync {
         input: Map<String, Value>,
         rows: &Rows,
     ) -> Result<Option<Value>, DbErr>;
+    /// With `expected`, a column and what it must still hold, nothing is
+    /// saved if it holds something else.
     async fn update(
         &self,
         db: &DatabaseConnection,
         id: Id,
         input: Map<String, Value>,
         rows: &Rows,
+        expected: Option<(&str, &Value)>,
     ) -> Result<Written, DbErr>;
     /// In a transaction, so what's removed along with the row comes back if
     /// the database refuses.
@@ -329,6 +336,14 @@ where
         })
     }
 
+    fn time_zoned(&self, name: &str) -> Option<bool> {
+        match E::Column::from_str(name).ok()?.def().get_column_type() {
+            ColumnType::TimestampWithTimeZone => Some(true),
+            ColumnType::DateTime | ColumnType::Timestamp => Some(false),
+            _ => None,
+        }
+    }
+
     async fn list(
         &self,
         db: &DatabaseConnection,
@@ -501,11 +516,23 @@ where
         id: Id,
         input: Map<String, Value>,
         rows: &Rows,
+        expected: Option<(&str, &Value)>,
     ) -> Result<Written, DbErr> {
         let transaction = db.begin().await?;
-        let Some(model) = one::<E, _>(&transaction, id, rows).await? else {
+        let mut select = within(E::find().filter(column::<E>("id")?.eq(id)), rows);
+        // Hold the row, so nobody changes it between the check and the write.
+        // SQLite has one writer at a time and ignores this.
+        if expected.is_some() {
+            select = select.lock_exclusive();
+        }
+        let Some(model) = select.one(&transaction).await? else {
             return Ok(Written::NotFound);
         };
+        if let Some((name, value)) = expected {
+            if to_json(&model)?[name] != *value {
+                return Ok(Written::Stale);
+            }
+        }
         let mut active: A = model.into_active_model();
         for (column, value) in values::<E, A>(input)? {
             active.set(column, value);

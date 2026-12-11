@@ -15,6 +15,7 @@ list is done.
 - `belongs_to` and `has_many`
 - Computed fields
 - Validations: length, range, pattern, unique, and your own
+- Edit conflicts: a save never silently undoes another
 - Scopes
 - Field types: text, number, boolean, select, date, email, password, JSON
 - Field options: help, placeholder, default, show or hide per page
