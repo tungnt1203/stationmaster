@@ -1,5 +1,6 @@
 //! Writing down what users do, and showing it.
 
+use crate::Id;
 use axum::{
     extract::{Path, State},
     Json,
@@ -20,7 +21,7 @@ pub(super) async fn record(
     state: &StationState,
     admin: &Admin,
     resource: &Resource,
-    id: i64,
+    id: Id,
     action: &str,
     changes: Option<Map<String, Value>>,
 ) {
@@ -104,7 +105,7 @@ async fn hide_unseen_links(
                 continue;
             };
             for side in sides.iter_mut().filter_map(Value::as_array_mut) {
-                let ids: Vec<i64> = side.iter().filter_map(Value::as_i64).collect();
+                let ids: Vec<Id> = side.iter().filter_map(Id::from_json).collect();
                 let wanted = ids.len() as u64;
                 let seen = other
                     .repo
@@ -121,10 +122,11 @@ async fn hide_unseen_links(
 pub(super) async fn show(
     admin: Admin,
     State(state): State<StationState>,
-    Path((name, id)): Path<(String, i64)>,
+    Path((name, id)): Path<(String, String)>,
 ) -> Result<Json<Vec<Value>>, Error> {
     let resource = &*admin.resource(&state, &name, Action::Read).await?;
     let repo = state.station.history.as_ref().ok_or(Error::NotFound)?;
+    let id = resource.id(&id).ok_or(Error::NotFound)?;
     let reach = admin.rows(&state, resource).await;
     resource
         .repo

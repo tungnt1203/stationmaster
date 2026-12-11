@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { endpoint, type Field, fileName, request, type Resource } from './api';
+import { endpoint, type Field, fileName, type Id, request, type Resource, shortId } from './api';
 import { locale, t } from './i18n';
 
 type Entry = {
@@ -15,14 +15,14 @@ type Entry = {
 
 function words(field: Field, value: unknown): string {
   if (value === null || value === undefined || value === '') return '—';
-  if (Array.isArray(value)) return value.length ? value.map((id) => `#${id}`).join(', ') : '—';
+  if (Array.isArray(value)) return value.length ? value.map((id: Id) => `#${shortId(id)}`).join(', ') : '—';
   switch (field.kind) {
     case 'boolean':
       return t(value ? 'values.true_label' : 'values.false_label');
     case 'select':
       return field.options.find((o) => o.value === value)?.label ?? String(value);
     case 'belongs_to':
-      return `#${value}`;
+      return `#${shortId(value as Id)}`;
     case 'file':
       return fileName(String(value));
     default:

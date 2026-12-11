@@ -35,6 +35,7 @@ list is done.
 - Hooks before and after saving, knowing the signed-in user
 - Hide or lock fields per user
 - Default sort and page size
+- UUID primary keys
 - Translations
 - Generators
 
@@ -42,7 +43,6 @@ list is done.
 
 In order. The reasons are in [docs/avo-comparison.md](docs/avo-comparison.md).
 
-1. UUID primary keys
-2. Your own pages
-3. Search across resources
-4. More field types
+1. Your own pages
+2. Search across resources
+3. More field types

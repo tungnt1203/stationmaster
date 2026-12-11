@@ -22,12 +22,14 @@
 mod card;
 mod history;
 mod i18n;
+mod id;
 mod repo;
 mod resource;
 mod station;
 mod web;
 
 pub use card::Card;
+pub use id::Id;
 pub use resource::{
     Action, Choice, CustomAction, CustomFilter, Field, Kind, Resource, Rows, Saved, Saving, Target,
 };

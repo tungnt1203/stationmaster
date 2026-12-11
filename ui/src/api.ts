@@ -59,14 +59,16 @@ export type Resource = {
 export type Meta = { title: string; resources: Resource[]; dashboard: boolean };
 export type Bar = { label: string; value: number };
 export type Card = { key: string; label: string; error?: string; data?: { value?: unknown; bars?: Bar[] } };
+/** A record's primary key: a number, or a UUID as text. */
+export type Id = number | string;
 export type Row = {
-  id: number;
+  id: Id;
   /** A name per foreign key; a list of them for a many-to-many. */
   _labels?: Record<string, string | string[]>;
   /** What to call the record, if its resource names a column for that. */
   _title?: unknown;
 } & Record<string, unknown>;
-export type Choice = { id: number; label: string };
+export type Choice = { id: Id; label: string };
 export type List = { rows: Row[]; total: number; page: number; total_pages: number };
 
 const TOKEN = 'stationmaster_token';
@@ -132,9 +134,12 @@ export async function download(url: string, filename: string) {
 
 export const fileName = (path: string) => path.split('/').pop() ?? path;
 
-/** The record's title, else `Products #12`. */
-export const titleOf = (resource: Resource, id: number | string, row?: Row) =>
-  row?._title ? String(row._title) : `${resource.label} #${id}`;
+/** An id short enough to read: a UUID's first part says which record it is. */
+export const shortId = (id: Id) => (typeof id === 'string' && id.length === 36 ? id.slice(0, 8) : String(id));
 
-export const endpoint = (resource: Resource, id?: number | string) =>
+/** The record's title, else `Products #12`. */
+export const titleOf = (resource: Resource, id: Id, row?: Row) =>
+  row?._title ? String(row._title) : `${resource.label} #${shortId(id)}`;
+
+export const endpoint = (resource: Resource, id?: Id) =>
   `/admin/api/resources/${resource.name}${id === undefined ? '' : `/${id}`}`;

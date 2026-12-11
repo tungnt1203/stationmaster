@@ -10,7 +10,7 @@ const ADMIN: &str = "src/admin/mod.rs";
 const MODEL: [&str; 6] = [
     "admin_change",
     "subject_table:string!",
-    "subject_id:big_int!",
+    "subject_id:string!",
     "action:string!",
     "user_pid:string!",
     "changes:json",

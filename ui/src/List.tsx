@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import Actions from './Actions';
-import { download, endpoint, type List as Page, request, type Resource, type Row } from './api';
+import { download, endpoint, type List as Page, request, type Resource, type Row, type Id, shortId } from './api';
 import Filters from './Filters';
 import { Value } from './fields';
 import { t } from './i18n';
@@ -21,7 +21,7 @@ export default function List({ resource, onError, related }: Props) {
   const [filters, setFilters] = useState<Record<string, string>>({});
   const [scope, setScope] = useState('');
   const [version, setVersion] = useState(0);
-  const [selected, setSelected] = useState<number[]>([]);
+  const [selected, setSelected] = useState<Id[]>([]);
   const [notice, setNotice] = useState('');
 
   // The foreign key would repeat the same record on every row.
@@ -105,7 +105,7 @@ export default function List({ resource, onError, related }: Props) {
     setQuery((c) => ({ ...c, page: 1 }));
   };
 
-  const toggle = (id: number) =>
+  const toggle = (id: Id) =>
     setSelected((ids) => (ids.includes(id) ? ids.filter((i) => i !== id) : [...ids, id]));
 
   const done = (message: string) => {
@@ -212,7 +212,7 @@ export default function List({ resource, onError, related }: Props) {
                     </td>
                   )}
                   <td className="px-4 py-3">
-                    <a href={`${base}/${row.id}`} className="font-medium text-indigo-600 hover:underline">#{row.id}</a>
+                    <a href={`${base}/${row.id}`} className="font-medium text-indigo-600 hover:underline" title={String(row.id)}>#{shortId(row.id)}</a>
                   </td>
                   {columns.map((f) => (
                     <td key={f.key} className="max-w-xs truncate px-4 py-3">

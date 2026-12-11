@@ -6,9 +6,10 @@ use loco_rs::app::AppContext;
 use serde_json::{Map, Value};
 
 use super::{Action, Field, Resource};
+use crate::Id;
 
 type Outcome = Result<String, String>;
-type Handler = dyn Fn(AppContext, Vec<i64>, Map<String, Value>) -> Pin<Box<dyn Future<Output = Outcome> + Send>>
+type Handler = dyn Fn(AppContext, Vec<Id>, Map<String, Value>) -> Pin<Box<dyn Future<Output = Outcome> + Send>>
     + Send
     + Sync;
 
@@ -38,7 +39,7 @@ impl CustomAction {
     /// user, as success for `Ok` and as an error for `Err`.
     pub fn new<F, Fut>(key: &str, label: &str, run: F) -> Self
     where
-        F: Fn(AppContext, Vec<i64>) -> Fut + Send + Sync + 'static,
+        F: Fn(AppContext, Vec<Id>) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result<String, String>> + Send + 'static,
     {
         Self::with_input(key, label, move |ctx, ids, _| run(ctx, ids))
@@ -58,7 +59,7 @@ impl CustomAction {
     /// ```
     pub fn with_input<F, Fut>(key: &str, label: &str, run: F) -> Self
     where
-        F: Fn(AppContext, Vec<i64>, Map<String, Value>) -> Fut + Send + Sync + 'static,
+        F: Fn(AppContext, Vec<Id>, Map<String, Value>) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result<String, String>> + Send + 'static,
     {
         Self {
@@ -97,7 +98,7 @@ impl CustomAction {
     pub(crate) async fn run(
         &self,
         ctx: AppContext,
-        ids: Vec<i64>,
+        ids: Vec<Id>,
         input: Map<String, Value>,
     ) -> Outcome {
         (self.handler)(ctx, ids, input).await

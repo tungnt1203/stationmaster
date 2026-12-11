@@ -20,7 +20,7 @@ hooks closed the ones found.
 
 | Gap | Today | Avo |
 |---|---|---|
-| Primary keys | Integer `id` only | Any, including UUIDs and slugs |
+| Primary keys | An `id` column, integer or UUID | Any, including slugs |
 | Custom pages | None | Custom tools |
 | Display formatting | Only by writing a JavaScript component | `format_using` in Ruby |
 

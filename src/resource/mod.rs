@@ -28,7 +28,10 @@ use std::{collections::HashMap, marker::PhantomData, str::FromStr, sync::Arc};
 use sea_orm::{ActiveModelBehavior, ActiveModelTrait, EntityTrait, IntoActiveModel, TryIntoModel};
 use serde::{de::DeserializeOwned, Serialize};
 
-use crate::repo::{Query, Repo, SeaRepo};
+use crate::{
+    repo::{Query, Repo, SeaRepo},
+    Id,
+};
 
 pub use custom_action::CustomAction;
 pub use custom_filter::CustomFilter;
@@ -46,8 +49,8 @@ pub(crate) use validation::{validate_input, Write};
 /// Keeps the row offset within what the database can take.
 const MAX_PAGE: u64 = 1_000_000_000;
 
-/// One admin page over a database table, which must have an integer `id`
-/// column. Several resources may share a table.
+/// One admin page over a database table, which must have an `id` column: an
+/// integer or a UUID. Several resources may share a table.
 #[derive(Clone)]
 pub struct Resource {
     pub(crate) name: String,
@@ -175,6 +178,16 @@ impl Resource {
             key: key.to_string(),
         });
         self
+    }
+
+    /// Whether `id` is the kind this table's ids are.
+    pub(crate) fn takes(&self, id: Id) -> bool {
+        id.is_uuid() == self.repo.is_uuid("id")
+    }
+
+    /// An id of this resource, as written in an address.
+    pub(crate) fn id(&self, text: &str) -> Option<Id> {
+        text.parse().ok().filter(|id| self.takes(*id))
     }
 
     /// Turn the list page's `page`, `per_page`, `q`, `sort` and `dir`

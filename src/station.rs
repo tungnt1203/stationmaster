@@ -245,6 +245,16 @@ impl Station {
                 )));
             }
         }
+        if let Some(history) = &self.history {
+            let uuid = self.resources.iter().find(|r| r.repo.is_uuid("id"));
+            if let Some(resource) = uuid.filter(|_| !history.is_text("subject_id")) {
+                return Err(Error::Message(format!(
+                    "admin history: `subject_id` must be a string column to hold the UUIDs of \
+                     `{}`",
+                    resource.name
+                )));
+            }
+        }
         let mut names = HashSet::new();
         for resource in &self.resources {
             if !names.insert(&resource.name) {

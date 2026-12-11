@@ -20,9 +20,9 @@ pub fn run(project: &Project, name: &str) -> Result<(), String> {
     let columns = entity::columns(&project.read(&format!("{ENTITIES}/{table}.rs"))?)?;
     if !columns
         .iter()
-        .any(|c| c.name == "id" && is_integer(&c.ty) && !c.nullable)
+        .any(|c| c.name == "id" && is_key(&c.ty) && !c.nullable)
     {
-        return Err(format!("`{table}` needs an integer `id` column."));
+        return Err(format!("`{table}` needs an integer or UUID `id` column."));
     }
 
     let generated = generate(&table, &columns, |column| target_of(project, column));
@@ -136,7 +136,7 @@ fn generate(
             format!("Field::text(\"{name}\"){extra}")
         } else if ty == "bool" {
             format!("Field::boolean(\"{name}\").filterable()")
-        } else if let (true, Some((resource, display))) = (is_integer(ty), target(name)) {
+        } else if let (true, Some((resource, display))) = (is_key(ty), target(name)) {
             format!("Field::belongs_to(\"{name}\", \"{resource}\", \"{display}\").filterable()")
         } else if is_integer(ty) || ty == "f32" || ty == "f64" {
             if name.ends_with("_id") {
@@ -173,6 +173,11 @@ pub fn resource() -> Resource {{
 "
     );
     Generated { code, notes }
+}
+
+/// Whether a column of this type can be an id, or point to one.
+fn is_key(ty: &str) -> bool {
+    is_integer(ty) || ty.rsplit("::").next() == Some("Uuid")
 }
 
 fn is_integer(ty: &str) -> bool {
@@ -262,6 +267,23 @@ mod tests {
         }
         assert_eq!(out.notes.len(), 2);
         syn::parse_file(&out.code).unwrap();
+    }
+
+    #[test]
+    fn a_uuid_can_point_to_another_table() {
+        let entity = r#"
+            pub struct Model {
+                pub id: Uuid,
+                pub title: String,
+                pub author_id: Option<Uuid>,
+            }
+        "#;
+        let columns = entity::columns(entity).unwrap();
+        let out = generate("posts", &columns, |c| {
+            (c == "author_id").then(|| ("authors".into(), "name".into()))
+        });
+        let expected = r#"Field::belongs_to("author_id", "authors", "name").filterable()"#;
+        assert!(out.code.contains(expected), "{}", out.code);
     }
 
     #[test]
