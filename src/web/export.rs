@@ -24,7 +24,7 @@ pub(super) async fn csv(
     Path(name): Path<String>,
     Query(params): Query<HashMap<String, String>>,
 ) -> Result<impl IntoResponse, Error> {
-    let resource = admin.resource(&state, &name, Action::Read).await?;
+    let resource = &*admin.resource(&state, &name, Action::Read).await?;
     if !resource.exportable {
         return Err(Error::NotFound);
     }

@@ -32,7 +32,7 @@ pub(super) async fn meta(admin: Admin, State(state): State<StationState>) -> Jso
     let mut readable = Vec::new();
     for resource in &state.station.resources {
         if admin.may(&state, resource, Action::Read).await {
-            readable.push(resource);
+            readable.push(resource.for_user(&state.ctx, &admin.pid).await);
         }
     }
 
@@ -58,7 +58,11 @@ pub(super) async fn meta(admin: Admin, State(state): State<StationState>) -> Jso
         let has_many: Vec<_> = r
             .has_many
             .iter()
-            .filter(|m| readable.iter().any(|other| other.name == m.resource))
+            .filter(|m| {
+                readable.iter().any(|other| {
+                    other.name == m.resource && other.fields.iter().any(|f| f.key == m.key)
+                })
+            })
             .collect();
         let mut actions = Vec::new();
         for action in &r.actions {

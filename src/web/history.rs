@@ -123,7 +123,7 @@ pub(super) async fn show(
     State(state): State<StationState>,
     Path((name, id)): Path<(String, i64)>,
 ) -> Result<Json<Vec<Value>>, Error> {
-    let resource = admin.resource(&state, &name, Action::Read).await?;
+    let resource = &*admin.resource(&state, &name, Action::Read).await?;
     let repo = state.station.history.as_ref().ok_or(Error::NotFound)?;
     let reach = admin.rows(&state, resource).await;
     resource

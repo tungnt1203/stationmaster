@@ -20,7 +20,6 @@ hooks closed the ones found.
 
 | Gap | Today | Avo |
 |---|---|---|
-| Hide or lock **fields** per user | A field is the same for everyone | `visible`, `disabled`, field policies (paid) |
 | Primary keys | Integer `id` only | Any, including UUIDs and slugs |
 | Default sort and page size | Newest first, 20 a page, fixed | Per resource, user-selectable page size |
 | Custom pages | None | Custom tools |
