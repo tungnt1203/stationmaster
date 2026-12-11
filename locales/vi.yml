@@ -2,6 +2,7 @@ language:
   name: Tiếng Việt
 actions:
   new: Thêm mới
+  export: Xuất CSV
   save: Lưu
   cancel: Huỷ
   delete: Xoá
@@ -60,3 +61,4 @@ errors:
   not_found: Không tìm thấy
   card_failed: Không tải được thẻ này
   bad_selection: Hãy chọn từ 1 đến 500 mục
+  too_many_rows: "Quá nhiều để xuất: hãy lọc còn tối đa %{max} mục"

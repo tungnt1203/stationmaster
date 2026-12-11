@@ -38,6 +38,8 @@ export type Resource = {
   sections: { label: string; tab: boolean }[];
   has_many: HasMany[];
   scopes: { key: string; label: string }[];
+  /** Whether the list can be downloaded as CSV. */
+  exportable: boolean;
   /** The custom actions this user may run. */
   actions: CustomAction[];
   /** What the signed-in user may do besides reading. */

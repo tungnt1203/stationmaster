@@ -18,6 +18,7 @@ list is done.
 - Record titles
 - Panels and tabs
 - Your own field components
+- CSV export
 - Menu groups and icons
 - Dashboard with number and bar chart cards
 - Many-to-many
@@ -28,5 +29,4 @@ list is done.
 
 ## Before a release
 
-- CSV export
 - Delete uploads whose form was never saved

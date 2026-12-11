@@ -92,6 +92,7 @@ pub(super) async fn meta(admin: Admin, State(state): State<StationState>) -> Jso
             "has_many": has_many,
             "actions": actions,
             "scopes": scopes,
+            "exportable": r.exportable,
             "can": {
                 "create": admin.may(&state, r, Action::Create).await,
                 "update": admin.may(&state, r, Action::Update).await,

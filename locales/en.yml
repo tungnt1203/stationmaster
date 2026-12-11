@@ -12,6 +12,7 @@ actions:
   sign_out: Sign out
   previous: Previous
   next: Next
+  export: Export CSV
 app:
   resources: Resources
   dashboard: Dashboard
@@ -60,3 +61,4 @@ errors:
   not_found: Not found
   card_failed: Couldn't load this card
   bad_selection: Choose between 1 and 500 items
+  too_many_rows: "Too many to export: narrow the list to %{max} items or fewer"

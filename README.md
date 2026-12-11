@@ -217,6 +217,17 @@ field's value is its text while being edited. Both also get a last argument with
 `innerHTML`: values come from your database. The script is public, so keep
 secrets out of it.
 
+## Export
+
+```rust
+products::resource().exportable()
+```
+
+The list gets an **Export CSV** button for anyone who may read it. It downloads
+every row matching the current search, filters and scope, in the current order,
+up to 10,000. Foreign keys and choices are written by name, and passwords are
+left out.
+
 ## Menu
 
 Group resources under headings and give them an emoji:
