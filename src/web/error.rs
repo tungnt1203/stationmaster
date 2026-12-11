@@ -11,8 +11,7 @@ use sea_orm::DbErr;
 use serde_json::{json, Map, Value};
 
 use super::{locale::Lang, StationState};
-use crate::resource::Refused;
-use crate::Resource;
+use crate::{write::Failure, Resource};
 
 /// Every way a request can fail. Handlers return it with `?`; [`translate`]
 /// words it in the request's language.
@@ -46,14 +45,17 @@ pub(super) enum Error {
     Database(DbErr),
 }
 
-impl From<Refused> for Error {
-    fn from(refused: Refused) -> Self {
-        match refused {
-            Refused::ByApp(message) => Self::ActionFailed(message),
-            // A bug in the app: logged like any other the database finds.
-            Refused::UnknownColumn(column) => Self::Database(DbErr::Custom(format!(
-                "before_save set `{column}`, which isn't a column"
-            ))),
+impl From<Failure> for Error {
+    fn from(failure: Failure) -> Self {
+        match failure {
+            Failure::NotAllowed => Self::NotAllowed,
+            Failure::NotFound => Self::NotFound,
+            Failure::Invalid(errors) => Self::Invalid(errors),
+            Failure::OutsideRows => Self::OutsideRows,
+            Failure::Rejected(message) => Self::ActionFailed(message),
+            Failure::InUse { by, count } => Self::InUse { by, count },
+            Failure::InUseHidden => Self::InUseHidden,
+            Failure::Database(error) => Self::Database(error),
         }
     }
 }

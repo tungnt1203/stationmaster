@@ -1,7 +1,6 @@
-//! Uploading to the app's storage, downloading from it, and clearing out what
-//! no record holds any more.
+//! Uploading to the app's storage and downloading from it.
 
-use std::{collections::HashSet, fmt::Write as _, path::Path as StoragePath};
+use std::{fmt::Write as _, path::Path as StoragePath};
 
 use axum::{
     body::Bytes,
@@ -161,44 +160,6 @@ pub(super) async fn download(
         (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
     ];
     Ok((headers, content))
-}
-
-/// Delete the files a record held `before` and no longer does `after` the
-/// change; `None` means the record is gone. Only files the panel uploaded are
-/// touched, and only once no row holds them.
-///
-/// The change is already saved, so a failure here is logged, not returned.
-pub(super) async fn discard(
-    state: &StationState,
-    resource: &Resource,
-    before: &Value,
-    after: Option<&Value>,
-) {
-    // Every resource on this table, since each may show different columns.
-    let table = resource.repo.table();
-    let sharing = state
-        .station
-        .resources
-        .iter()
-        .filter(|r| r.repo.table() == table);
-    let mut done = HashSet::new();
-    for resource in sharing {
-        for field in resource.fields.iter().filter(|f| f.kind == Kind::File) {
-            let Some(path) = before[&field.key].as_str() else {
-                continue;
-            };
-            let kept = after.is_some_and(|row| row[&field.key].as_str() == Some(path));
-            if kept || !resource.is_upload(&field.key, path) || !done.insert(path) {
-                continue;
-            }
-            if let Err(error) = resource
-                .delete_if_unused(&state.ctx, &field.key, path)
-                .await
-            {
-                tracing::warn!(target: "loco_rs::stationmaster", %error, path, "couldn't delete an unused file");
-            }
-        }
-    }
 }
 
 fn percent_encode(text: &str) -> String {

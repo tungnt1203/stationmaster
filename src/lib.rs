@@ -27,6 +27,7 @@ mod repo;
 mod resource;
 mod station;
 mod web;
+mod write;
 
 pub use card::Card;
 pub use id::Id;

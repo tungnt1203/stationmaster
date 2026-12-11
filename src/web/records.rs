@@ -1,6 +1,5 @@
 //! CRUD on the rows of a resource.
 
-use crate::Id;
 use std::collections::HashMap;
 
 use axum::{
@@ -8,56 +7,19 @@ use axum::{
     http::StatusCode,
     Json,
 };
-use sea_orm::TransactionTrait;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
-use super::{auth::Admin, error::Error, files, history, locale::Lang, StationState};
+use super::{auth::Admin, error::Error, locale::Lang, StationState};
 use crate::{
-    repo::Written,
     resource::{
         relations::{self, Wanted},
-        Link, Write,
+        Write,
     },
     Action, Resource, Rows,
 };
 
 type Input = Json<Map<String, Value>>;
-
-/// Validate a submitted record, including what its foreign keys point to.
-/// `before` is the record being changed.
-async fn checked(
-    admin: &Admin,
-    state: &StationState,
-    resource: &Resource,
-    input: &Map<String, Value>,
-    write: Write,
-    before: Option<&Value>,
-) -> Result<Map<String, Value>, Error> {
-    let lang: &Lang = &admin.lang;
-    let mut input = resource
-        .validate(input, &lang.messages, write)
-        .map_err(Error::Invalid)?;
-    let targets = admin.target_rows(state, resource).await;
-    let missing = relations::missing_references(
-        &state.ctx.db,
-        &state.station.resources,
-        resource,
-        &input,
-        &targets,
-        before,
-        &lang.messages,
-    )
-    .await?;
-    if !missing.is_empty() {
-        return Err(Error::Invalid(missing));
-    }
-    if let Some(before) = before {
-        let all = &state.station.resources;
-        relations::keep_unseen(&state.ctx.db, all, resource, &targets, before, &mut input).await?;
-    }
-    Ok(input)
-}
 
 pub(super) async fn list(
     admin: Admin,
@@ -192,24 +154,11 @@ pub(super) async fn create(
     Path(name): Path<String>,
     Json(input): Input,
 ) -> Result<(StatusCode, Json<Value>), Error> {
-    let resource = &*admin.resource(&state, &name, Action::Create).await?;
-    let whole = whole(&state, resource)?;
-    let mut input = checked(&admin, &state, resource, &input, Write::Create, None).await?;
-    let links = take_links(resource, &mut input);
-    let input = resource.saving(&state.ctx, &admin.pid, None, input).await?;
-    let reach = admin.rows(&state, resource).await;
-    let row = resource
-        .repo
-        .create(&state.ctx.db, input, &reach)
-        .await?
-        .ok_or(Error::OutsideRows)?;
-    let mut row = save_links(&state, whole, row, links).await?;
-    if let Some(id) = Id::from_json(&row["id"]) {
-        history::record(&state, &admin, resource, id, "create", None).await;
-    }
-    resource.saved(&state.ctx, &admin.pid, None, &row).await;
-    add_labels(&admin, &state, resource, std::slice::from_mut(&mut row)).await?;
-    Ok((StatusCode::CREATED, Json(resource.present(row))))
+    let row = admin.actor(&state).create(&name, &input).await?;
+    Ok((
+        StatusCode::CREATED,
+        saved(&admin, &state, &name, row).await?,
+    ))
 }
 
 /// `PUT`: the body describes the whole record.
@@ -219,7 +168,9 @@ pub(super) async fn replace(
     Path((name, id)): Path<(String, String)>,
     Json(input): Input,
 ) -> Result<Json<Value>, Error> {
-    update(&admin, &state, &name, &id, &input, Write::Replace).await
+    let actor = admin.actor(&state);
+    let row = actor.update(&name, &id, &input, Write::Replace).await?;
+    saved(&admin, &state, &name, row).await
 }
 
 /// `PATCH`: only the fields in the body change.
@@ -229,103 +180,23 @@ pub(super) async fn modify(
     Path((name, id)): Path<(String, String)>,
     Json(input): Input,
 ) -> Result<Json<Value>, Error> {
-    update(&admin, &state, &name, &id, &input, Write::Patch).await
+    let actor = admin.actor(&state);
+    let row = actor.update(&name, &id, &input, Write::Patch).await?;
+    saved(&admin, &state, &name, row).await
 }
 
-async fn update(
+/// A record just written, as the user may see it.
+async fn saved(
     admin: &Admin,
     state: &StationState,
     name: &str,
-    id: &str,
-    input: &Map<String, Value>,
-    write: Write,
+    mut row: Value,
 ) -> Result<Json<Value>, Error> {
-    let resource = &*admin.resource(state, name, Action::Update).await?;
-    // History and clean-up cover every field: a hook may write one the user
-    // can't.
-    let whole = whole(state, resource)?;
-    let id = resource.id(id).ok_or(Error::NotFound)?;
-    let reach = admin.rows(state, resource).await;
-    // What the record held before: to note what changed, and to clear out
-    // files it lets go of.
-    let mut before = resource
-        .repo
-        .find(&state.ctx.db, id, &reach)
-        .await?
-        .ok_or(Error::NotFound)?;
-    relations::load_links(&state.ctx.db, whole, std::slice::from_mut(&mut before)).await?;
-    let mut input = checked(admin, state, resource, input, write, Some(&before)).await?;
-    let links = take_links(resource, &mut input);
-    let input = resource
-        .saving(&state.ctx, &admin.pid, Some(&before), input)
-        .await?;
-    // A patch with nothing to change just returns the record.
-    let row = if input.is_empty() {
-        resource
-            .repo
-            .find(&state.ctx.db, id, &reach)
-            .await?
-            .ok_or(Error::NotFound)?
-    } else {
-        match resource
-            .repo
-            .update(&state.ctx.db, id, input, &reach)
-            .await?
-        {
-            Written::Saved(row) => row,
-            Written::NotFound => return Err(Error::NotFound),
-            Written::Outside => return Err(Error::OutsideRows),
-        }
-    };
-    let mut row = save_links(state, whole, row, links).await?;
-    files::discard(state, whole, &before, Some(&row)).await;
-    let changes = whole.changes(&before, &row);
-    if !changes.is_empty() {
-        history::record(state, admin, resource, id, "update", Some(changes)).await;
-    }
-    resource
-        .saved(&state.ctx, &admin.pid, Some(before), &row)
-        .await;
+    // Writing it didn't need `Read`, so don't ask for it now.
+    let resource = relations::find(&state.station.resources, name).ok_or(Error::NotFound)?;
+    let resource = &*resource.for_user(&state.ctx, &admin.pid).await;
     add_labels(admin, state, resource, std::slice::from_mut(&mut row)).await?;
     Ok(Json(resource.present(row)))
-}
-
-/// The resource with all its fields, whoever is asking.
-fn whole<'a>(state: &'a StationState, resource: &Resource) -> Result<&'a Resource, Error> {
-    relations::find(&state.station.resources, &resource.name).ok_or(Error::NotFound)
-}
-
-/// Pull the many-to-many ids out of validated input: they aren't columns.
-fn take_links<'a>(
-    resource: &'a Resource,
-    input: &mut Map<String, Value>,
-) -> Vec<(&'a Link, Vec<Id>)> {
-    resource
-        .fields
-        .iter()
-        .filter_map(|field| {
-            let link = field.link.as_ref()?;
-            let value = input.remove(&field.key)?;
-            let ids = value.as_array()?.iter().filter_map(Id::from_json).collect();
-            Some((link, ids))
-        })
-        .collect()
-}
-
-/// Write the links of a just-saved row, and return it with them.
-async fn save_links(
-    state: &StationState,
-    resource: &Resource,
-    mut row: Value,
-    links: Vec<(&Link, Vec<Id>)>,
-) -> Result<Value, Error> {
-    if let Some(id) = Id::from_json(&row["id"]) {
-        for (link, ids) in links {
-            link.0.set(&state.ctx.db, id, &ids).await?;
-        }
-    }
-    relations::load_links(&state.ctx.db, resource, std::slice::from_mut(&mut row)).await?;
-    Ok(row)
 }
 
 pub(super) async fn remove(
@@ -333,47 +204,8 @@ pub(super) async fn remove(
     State(state): State<StationState>,
     Path((name, id)): Path<(String, String)>,
 ) -> Result<StatusCode, Error> {
-    // Deleting takes every link and file along, seen or not.
-    let target = admin.resource(&state, &name, Action::Delete).await?;
-    let target = whole(&state, &target)?;
-    let id = target.id(&id).ok_or(Error::NotFound)?;
-    let reach = admin.rows(&state, target).await;
-    let before = target
-        .repo
-        .find(&state.ctx.db, id, &reach)
-        .await?
-        .ok_or(Error::NotFound)?;
-    // Refuse to leave other rows pointing at nothing.
-    let used = relations::used_by(&state.ctx.db, &state.station.resources, target, id).await?;
-    if let Some((by, count)) = used {
-        // The count covers every row, so only say it to someone who sees them all.
-        let sees_all = matches!(admin.rows(&state, by).await, Rows::All);
-        return Err(if sees_all && admin.may(&state, by, Action::Read).await {
-            Error::InUse {
-                by: Box::new(by.clone()),
-                count,
-            }
-        } else {
-            Error::InUseHidden
-        });
-    }
-    target
-        .deleting(&state.ctx, &admin.pid, &before)
-        .await
-        .map_err(Error::ActionFailed)?;
-    // Together: if the database refuses the delete, the links stay.
-    let transaction = state.ctx.db.begin().await?;
-    relations::unlink(&transaction, &state.station.resources, target, id).await?;
-    let deleted = target.repo.delete(&transaction, id, &reach).await?;
-    transaction.commit().await?;
-    if deleted {
-        files::discard(&state, target, &before, None).await;
-        history::record(&state, &admin, target, id, "delete", None).await;
-        target.deleted(&state.ctx, &admin.pid, &before).await;
-        Ok(StatusCode::NO_CONTENT)
-    } else {
-        Err(Error::NotFound)
-    }
+    admin.actor(&state).delete(&name, &id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Deserialize)]

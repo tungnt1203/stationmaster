@@ -4,10 +4,7 @@ use axum::{extract::FromRequestParts, http::request::Parts};
 use loco_rs::controller::extractor::auth::JWT;
 
 use super::{error::Error, locale::Lang, StationState};
-use crate::{
-    resource::relations::{self, Targets},
-    Action, Resource, Rows,
-};
+use crate::{resource::relations::Targets, write::Actor, Action, Resource, Rows};
 
 /// Proof that the request comes from a signed-in user the app allows in.
 pub(super) struct Admin {
@@ -17,34 +14,39 @@ pub(super) struct Admin {
 }
 
 impl Admin {
+    /// This user, as what changes records knows them.
+    pub(super) fn actor<'a>(&'a self, state: &'a StationState) -> Actor<'a> {
+        Actor {
+            ctx: &state.ctx,
+            station: &state.station,
+            pid: &self.pid,
+            messages: &self.lang.messages,
+        }
+    }
+
     pub(super) async fn may(
         &self,
         state: &StationState,
         resource: &Resource,
         action: Action,
     ) -> bool {
-        resource.allows(&state.ctx, &self.pid, action).await
+        self.actor(state).may(resource, action).await
     }
 
     /// The resource called `name`, if this user may do `action` with it, with
     /// only the fields they may see.
     pub(super) async fn resource<'a>(
-        &self,
+        &'a self,
         state: &'a StationState,
         name: &str,
         action: Action,
     ) -> Result<Cow<'a, Resource>, Error> {
-        let resource = relations::find(&state.station.resources, name).ok_or(Error::NotFound)?;
-        if self.may(state, resource, action).await {
-            Ok(resource.for_user(&state.ctx, &self.pid).await)
-        } else {
-            Err(Error::NotAllowed)
-        }
+        Ok(self.actor(state).resource(name, action).await?)
     }
 
     /// The rows of `resource` this user may reach.
     pub(super) async fn rows(&self, state: &StationState, resource: &Resource) -> Rows {
-        resource.rows_for(&state.ctx, &self.pid).await
+        self.actor(state).rows(resource).await
     }
 
     /// The same, for each resource `owner` points to.
@@ -53,13 +55,7 @@ impl Admin {
         state: &StationState,
         owner: &'a Resource,
     ) -> Targets<'a> {
-        let mut targets = Targets::new();
-        for target in owner.fields.iter().filter_map(|f| f.target.as_ref()) {
-            if let Some(other) = relations::find(&state.station.resources, &target.resource) {
-                targets.insert(target.resource.as_str(), self.rows(state, other).await);
-            }
-        }
-        targets
+        self.actor(state).target_rows(owner).await
     }
 
     /// Names of the resources `owner` points to that this user may not read.
@@ -68,15 +64,7 @@ impl Admin {
         state: &StationState,
         owner: &'a Resource,
     ) -> HashSet<&'a str> {
-        let mut hidden = HashSet::new();
-        for target in owner.fields.iter().filter_map(|f| f.target.as_ref()) {
-            if let Some(other) = relations::find(&state.station.resources, &target.resource) {
-                if !self.may(state, other, Action::Read).await {
-                    hidden.insert(target.resource.as_str());
-                }
-            }
-        }
-        hidden
+        self.actor(state).hidden_targets(owner).await
     }
 }
 

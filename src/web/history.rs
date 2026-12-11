@@ -1,4 +1,4 @@
-//! Writing down what users do, and showing it.
+//! Showing what has happened to a record.
 
 use crate::Id;
 use axum::{
@@ -13,32 +13,6 @@ use crate::{
     resource::{relations, rich_text},
     Action, Field, Kind, Resource, Rows,
 };
-
-/// Note that `admin` did `action` to a record, if the app keeps a history.
-///
-/// The change is already saved, so a failure here is logged, not returned.
-pub(super) async fn record(
-    state: &StationState,
-    admin: &Admin,
-    resource: &Resource,
-    id: Id,
-    action: &str,
-    changes: Option<Map<String, Value>>,
-) {
-    let Some(repo) = &state.station.history else {
-        return;
-    };
-    let event = history::Event {
-        table: resource.repo.table(),
-        id,
-        action,
-        user_pid: &admin.pid,
-        changes,
-    };
-    if let Err(error) = history::record(&**repo, &state.ctx.db, event).await {
-        tracing::error!(target: "loco_rs::stationmaster", %error, "couldn't write to the admin history");
-    }
-}
 
 /// Whether the history may mention a change to `field`: if the record's page
 /// shows it, or it's a password, whose change comes without its values.
