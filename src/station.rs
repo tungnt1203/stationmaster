@@ -8,7 +8,7 @@ use std::{
 
 use loco_rs::{app::AppContext, Error, Result};
 
-use crate::{i18n, resource::relations, web, Resource};
+use crate::{i18n, resource::relations, web, Kind, Resource};
 
 type Authorize =
     Box<dyn Fn(AppContext, String) -> Pin<Box<dyn Future<Output = bool> + Send>> + Send + Sync>;
@@ -76,9 +76,10 @@ impl Station {
     /// Add the panel's routes under `/admin`.
     ///
     /// Fails if two resources share a name, a field names a column its table
-    /// doesn't have, a field is `filterable` but its kind can't be, a
-    /// `belongs_to` field names a resource that isn't registered, or a
-    /// `has_many` has no matching `belongs_to`.
+    /// doesn't have, a field is `filterable` but its kind can't be, a computed
+    /// field is sortable or searchable, a `belongs_to` field names a resource
+    /// that isn't registered, a `has_many` has no matching `belongs_to`, or
+    /// two actions share a key.
     pub fn mount(mut self, router: axum::Router, ctx: &AppContext) -> Result<axum::Router> {
         self.check_declarations()?;
         for locale in &self.locales {
@@ -98,7 +99,8 @@ impl Station {
                     resource.name
                 )));
             }
-            let columns = std::iter::once("id").chain(resource.fields.iter().map(|f| &*f.key));
+            let stored = resource.fields.iter().filter(|f| f.kind != Kind::Computed);
+            let columns = std::iter::once("id").chain(stored.map(|f| &*f.key));
             for column in columns {
                 if resource.repo.nullable(column).is_none() {
                     return Err(Error::Message(format!(
@@ -106,6 +108,24 @@ impl Station {
                         resource.name
                     )));
                 }
+            }
+            if let Some(field) = resource
+                .fields
+                .iter()
+                .find(|f| f.kind == Kind::Computed && (f.sortable || f.searchable))
+            {
+                return Err(Error::Message(format!(
+                    "admin resource `{}`: computed field `{}` can't be sortable or searchable, \
+                     the database doesn't have it",
+                    resource.name, field.key
+                )));
+            }
+            let mut actions = HashSet::new();
+            if let Some(action) = resource.actions.iter().find(|a| !actions.insert(&a.key)) {
+                return Err(Error::Message(format!(
+                    "admin resource `{}`: action `{}` is added twice",
+                    resource.name, action.key
+                )));
             }
             if let Some(field) = resource
                 .fields

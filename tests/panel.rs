@@ -8,7 +8,7 @@ use axum::{
 use loco_rs::{app::AppContext, auth::jwt::JWT, tests_cfg::app::get_app_context};
 use sea_orm::{ConnectOptions, ConnectionTrait, Database, DbBackend, Schema};
 use serde_json::{json, Value};
-use stationmaster::{Action, Field, Resource, Station};
+use stationmaster::{Action, CustomAction, Field, Resource, Station};
 use tower::ServiceExt;
 
 mod categories {
@@ -887,4 +887,169 @@ async fn has_many_leaves_out_hidden_children() {
     let (status, body) = app.staff("DELETE", &category, None).await;
     assert_eq!(status, StatusCode::CONFLICT);
     assert_eq!(body["message"], "Can't delete: other records use it");
+}
+
+/// Products with an action that marks the chosen ones published, and one that
+/// always fails.
+fn publishable() -> Resource {
+    let publish = CustomAction::new("publish", "Publish", |ctx, ids| async move {
+        for id in &ids {
+            let sql = format!("UPDATE products SET status = 'published' WHERE id = {id}");
+            ctx.db
+                .execute_unprepared(&sql)
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(format!("Published {}", ids.len()))
+    });
+    let refuse = CustomAction::new("refuse", "Refuse", |_, _| async {
+        Err("Not today".to_string())
+    })
+    .requires(Action::Delete)
+    .confirm();
+    products_resource().action(publish).action(refuse)
+}
+
+async fn app_with(resource: Resource) -> App {
+    let ctx = context().await;
+    let router = Station::new("Test")
+        .resource(resource)
+        .resource(categories_resource())
+        .authorize(|_, _| async { true })
+        .mount(Router::new(), &ctx)
+        .unwrap();
+    App { router }
+}
+
+#[tokio::test]
+async fn an_action_runs_on_the_chosen_records_only() {
+    let app = app_with(publishable()).await;
+    let first = app.product("A", 1).await;
+    let second = app.product("B", 1).await;
+    let url = format!("{PRODUCTS}/actions/publish");
+
+    let (status, body) = app.post(&url, json!({ "ids": [first, first] })).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["message"], "Published 1");
+    let status_of = |id| format!("{PRODUCTS}/{id}");
+    assert_eq!(app.get(&status_of(first)).await.1["status"], "published");
+    assert_eq!(app.get(&status_of(second)).await.1["status"], "draft");
+}
+
+#[tokio::test]
+async fn an_action_checks_what_it_is_given() {
+    let app = app_with(publishable()).await;
+    let id = app.product("A", 1).await;
+    let publish = format!("{PRODUCTS}/actions/publish");
+
+    for ids in [json!([]), json!((1..=501).collect::<Vec<_>>())] {
+        let (status, _) = app.post(&publish, json!({ "ids": ids })).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    // One missing record stops the whole run.
+    let (status, _) = app.post(&publish, json!({ "ids": [id, 999] })).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let record = app.get(&format!("{PRODUCTS}/{id}")).await.1;
+    assert_eq!(record["status"], "draft");
+
+    let (status, _) = app
+        .post(&format!("{PRODUCTS}/actions/nope"), json!({ "ids": [id] }))
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let (status, body) = app
+        .post(
+            &format!("{PRODUCTS}/actions/refuse"),
+            json!({ "ids": [id] }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["message"], "Not today");
+}
+
+#[tokio::test]
+async fn actions_follow_permissions() {
+    // Staff may update but not delete, so only `publish` is theirs.
+    let resource = publishable()
+        .authorize(|_, pid, action| async move { pid == "admin" || action != Action::Delete });
+    let app = app_with(resource).await;
+    let id = app.product("A", 1).await;
+    let body = Some(json!({ "ids": [id] }));
+
+    let (_, meta) = app.staff("GET", "/admin/api/meta", None).await;
+    assert_eq!(
+        meta["resources"][0]["actions"],
+        json!([{ "key": "publish", "label": "Publish", "confirm": false }])
+    );
+    let refuse = format!("{PRODUCTS}/actions/refuse");
+    assert_eq!(
+        app.staff("POST", &refuse, body.clone()).await.0,
+        StatusCode::FORBIDDEN
+    );
+    let publish = format!("{PRODUCTS}/actions/publish");
+    assert_eq!(
+        app.staff("POST", &publish, body.clone()).await.0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        app.send("POST", &publish, None, body, None).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[tokio::test]
+async fn computed_fields_are_worked_out_and_never_written() {
+    let resource = products_resource().field(Field::computed("double", |record| {
+        (record["price"].as_i64().unwrap_or(0) * 2).into()
+    }));
+    let app = app_with(resource).await;
+    let (status, created) = app
+        .post(
+            PRODUCTS,
+            json!({ "name": "Mouse", "price": 21, "status": "draft", "double": 1 }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    assert_eq!(created["double"], 42);
+    let url = format!("{PRODUCTS}/{}", created["id"]);
+    assert_eq!(app.get(&url).await.1["double"], 42);
+    assert_eq!(app.get(PRODUCTS).await.1["rows"][0]["double"], 42);
+    let (_, patched) = app.patch(&url, json!({ "price": 5 })).await;
+    assert_eq!(patched["double"], 10);
+}
+
+#[tokio::test]
+async fn undeclared_columns_never_leave_the_server() {
+    // Only the name is declared; `price` and `status` stay private.
+    let narrow = Resource::new::<products::Entity, products::ActiveModel>("narrow", "Narrow")
+        .field(Field::text("name"));
+    let ctx = context().await;
+    let router = station()
+        .resource(narrow)
+        .mount(Router::new(), &ctx)
+        .unwrap();
+    let app = App { router };
+    let id = app.product("Mouse", 1).await;
+    let url = "/admin/api/resources/narrow";
+    let expected = json!({ "id": id, "name": "Mouse" });
+
+    assert_eq!(app.get(url).await.1["rows"][0], expected);
+    assert_eq!(app.get(&format!("{url}/{id}")).await.1, expected);
+    let (_, patched) = app.patch(&format!("{url}/{id}"), json!({})).await;
+    assert_eq!(patched, expected);
+}
+
+#[tokio::test]
+async fn refuses_wrong_actions_and_computed_fields() {
+    let ctx = context().await;
+    let noop = || CustomAction::new("go", "Go", |_, _| async { Ok(String::new()) });
+    for resource in [
+        categories_resource().action(noop()).action(noop()),
+        categories_resource().field(Field::computed("x", |_| Value::Null).sortable()),
+        categories_resource().field(Field::computed("x", |_| Value::Null).searchable()),
+        categories_resource().field(Field::computed("x", |_| Value::Null).filterable()),
+    ] {
+        let station = Station::new("Test").resource(resource);
+        assert!(station.mount(Router::new(), &ctx).is_err());
+    }
 }

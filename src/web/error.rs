@@ -30,6 +30,10 @@ pub(super) enum Error {
     },
     /// Same, but the user may not know what points at it.
     InUseHidden,
+    /// An action was asked to run on no records, or too many.
+    BadSelection,
+    /// A custom action returned this error.
+    ActionFailed(String),
     Database(DbErr),
 }
 
@@ -45,7 +49,9 @@ impl Error {
             Self::Unauthorized => StatusCode::UNAUTHORIZED,
             Self::Forbidden | Self::NotAllowed => StatusCode::FORBIDDEN,
             Self::NotFound => StatusCode::NOT_FOUND,
-            Self::Invalid(_) => StatusCode::UNPROCESSABLE_ENTITY,
+            Self::Invalid(_) | Self::BadSelection | Self::ActionFailed(_) => {
+                StatusCode::UNPROCESSABLE_ENTITY
+            }
             Self::InUse { .. } | Self::InUseHidden => StatusCode::CONFLICT,
             Self::Database(_) => StatusCode::INTERNAL_SERVER_ERROR,
         }
@@ -59,6 +65,8 @@ impl Error {
             Self::NotAllowed => text("errors.not_allowed"),
             Self::NotFound => text("errors.not_found"),
             Self::InUseHidden => text("errors.in_use_hidden"),
+            Self::BadSelection => text("errors.bad_selection"),
+            Self::ActionFailed(message) => message.clone(),
             Self::Database(_) => text("errors.database"),
             Self::InUse { by, count } => lang.messages.t(
                 "errors.in_use",

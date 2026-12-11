@@ -1,5 +1,7 @@
 use serde::Serialize;
 
+use super::computed::Computer;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
@@ -10,6 +12,7 @@ pub enum Kind {
     Select,
     Datetime,
     BelongsTo,
+    Computed,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -44,10 +47,12 @@ pub struct Field {
     pub searchable: bool,
     pub filterable: bool,
     pub on_index: bool,
+    #[serde(skip)]
+    pub(crate) compute: Option<Computer>,
 }
 
 impl Field {
-    fn new(key: &str, kind: Kind) -> Self {
+    pub(super) fn new(key: &str, kind: Kind) -> Self {
         Self {
             key: key.to_string(),
             label: humanize(key),
@@ -61,6 +66,7 @@ impl Field {
             searchable: false,
             filterable: false,
             on_index: true,
+            compute: None,
         }
     }
 

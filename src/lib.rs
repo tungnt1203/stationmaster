@@ -25,5 +25,5 @@ mod resource;
 mod station;
 mod web;
 
-pub use resource::{Action, Choice, Field, Kind, Resource, Target};
+pub use resource::{Action, Choice, CustomAction, Field, Kind, Resource, Target};
 pub use station::Station;

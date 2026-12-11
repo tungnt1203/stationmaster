@@ -88,6 +88,8 @@ impl Field {
             Kind::Text | Kind::Textarea | Kind::Datetime => {
                 value.is_string().then(|| value.clone())
             }
+            // Read-only, so never submitted.
+            Kind::Computed => None,
             Kind::Number => match value {
                 Value::Number(_) => Some(value.clone()),
                 Value::String(s) => s.trim().parse::<i64>().ok().map(Value::from).or_else(|| {
