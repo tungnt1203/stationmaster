@@ -13,6 +13,7 @@ mod permission;
 pub(crate) mod picture;
 pub(crate) mod relations;
 pub(crate) mod rich_text;
+mod rows;
 mod rules;
 mod scope;
 mod section;
@@ -32,6 +33,7 @@ pub use field::{Choice, Field, Kind, Target};
 pub(crate) use many::Link;
 pub use permission::Action;
 pub(crate) use relations::HasMany;
+pub use rows::Rows;
 pub(crate) use upload::safe_name;
 pub(crate) use validation::{validate_input, Write};
 
@@ -61,6 +63,8 @@ pub struct Resource {
     pub(crate) exportable: bool,
     /// `None` allows everything.
     rule: Option<permission::Rule>,
+    /// Set by [`Resource::rows`]; `None` means every row.
+    row_rule: Option<rows::RowRule>,
     pub(crate) repo: Arc<dyn Repo>,
 }
 
@@ -96,6 +100,7 @@ impl Resource {
             filters: Vec::new(),
             exportable: false,
             rule: None,
+            row_rule: None,
             repo: Arc::new(SeaRepo::<E, A>(PhantomData)),
         }
     }
@@ -195,6 +200,8 @@ impl Resource {
             sort,
             filters: Vec::new(),
             scope: None,
+            // Whoever runs the query says what the user may reach.
+            rows: Rows::None,
         }
     }
 }

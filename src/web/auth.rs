@@ -4,7 +4,10 @@ use axum::{extract::FromRequestParts, http::request::Parts};
 use loco_rs::controller::extractor::auth::JWT;
 
 use super::{error::Error, locale::Lang, StationState};
-use crate::{resource::relations, Action, Resource};
+use crate::{
+    resource::relations::{self, Targets},
+    Action, Resource, Rows,
+};
 
 /// Proof that the request comes from a signed-in user the app allows in.
 pub(super) struct Admin {
@@ -36,6 +39,26 @@ impl Admin {
         } else {
             Err(Error::NotAllowed)
         }
+    }
+
+    /// The rows of `resource` this user may reach.
+    pub(super) async fn rows(&self, state: &StationState, resource: &Resource) -> Rows {
+        resource.rows_for(&state.ctx, &self.pid).await
+    }
+
+    /// The same, for each resource `owner` points to.
+    pub(super) async fn target_rows<'a>(
+        &self,
+        state: &StationState,
+        owner: &'a Resource,
+    ) -> Targets<'a> {
+        let mut targets = Targets::new();
+        for target in owner.fields.iter().filter_map(|f| f.target.as_ref()) {
+            if let Some(other) = relations::find(&state.station.resources, &target.resource) {
+                targets.insert(target.resource.as_str(), self.rows(state, other).await);
+            }
+        }
+        targets
     }
 
     /// Names of the resources `owner` points to that this user may not read.

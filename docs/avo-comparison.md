@@ -8,14 +8,13 @@ checked against this code. "Paid" means Avo sells it as an add-on.
 CRUD, search, sorting, filters (including custom ones), scopes, `belongs_to`,
 `has_many`, many-to-many, computed fields, validations, custom actions with
 forms, panels and tabs, file uploads, rich text, CSV export, history, dashboard
-cards, menu groups, per-resource permissions, translations, custom field
-components, generators.
+cards, menu groups, per-resource permissions, per-user row limits, translations,
+custom field components, generators.
 
 ## Gaps that stop real use
 
 | Gap | Today | Avo |
 |---|---|---|
-| Limit which **rows** a user sees (tenant, owner) | Permissions are per resource: whoever may read a resource reads every row | Policy scopes, `index_query`, multitenancy |
 | Pick among many records | `belongs_to` and many-to-many offer only the newest 500; older ones can't be chosen | 1,000 by default; search as you type (paid) |
 | Create a related record from its parent | The `has_many` list on a record's page has no "New" button | Create and attach from the panel |
 | Set values from the signed-in user on save | Only SeaORM's `before_save`, which doesn't know the user | Controller hooks |

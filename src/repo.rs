@@ -7,12 +7,14 @@ use async_trait::async_trait;
 use sea_orm::{
     sea_query::{Expr, ExprTrait, Func, LikeExpr},
     ActiveModelBehavior, ActiveModelTrait, ActiveValue, ColumnTrait, ColumnType, Condition,
-    DatabaseBackend, DatabaseConnection, DatabaseTransaction, DbErr, EntityTrait, IntoActiveModel,
-    Iterable, Order, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, TransactionTrait,
-    TryIntoModel,
+    ConnectionTrait, DatabaseBackend, DatabaseConnection, DatabaseTransaction, DbErr, EntityTrait,
+    IntoActiveModel, Iterable, Order, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Select,
+    TransactionTrait, TryIntoModel,
 };
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::{Map, Value};
+
+use crate::Rows;
 
 pub(crate) struct Query {
     pub page: u64,
@@ -25,6 +27,17 @@ pub(crate) struct Query {
     pub filters: Vec<(String, Filter)>,
     /// A further condition every row must meet.
     pub scope: Option<Condition>,
+    /// What the user may reach at all.
+    pub rows: Rows,
+}
+
+/// How an update went.
+pub(crate) enum Written {
+    Saved(Value),
+    /// No such row, as far as the user can tell.
+    NotFound,
+    /// It would have left the rows the user may reach, so nothing was saved.
+    Outside,
 }
 
 /// What a filtered column has to satisfy.
@@ -47,13 +60,19 @@ pub(crate) trait Repo: Send + Sync {
     fn integer_range(&self, column: &str) -> Option<(i128, i128)>;
     async fn list(&self, db: &DatabaseConnection, query: Query)
         -> Result<(Vec<Value>, u64), DbErr>;
-    async fn find(&self, db: &DatabaseConnection, id: i64) -> Result<Option<Value>, DbErr>;
+    async fn find(
+        &self,
+        db: &DatabaseConnection,
+        id: i64,
+        rows: &Rows,
+    ) -> Result<Option<Value>, DbErr>;
     /// Rows with these ids, or the newest `limit` rows when `ids` is `None`.
     async fn pick(
         &self,
         db: &DatabaseConnection,
         ids: Option<Vec<i64>>,
         limit: u64,
+        rows: &Rows,
     ) -> Result<Vec<Value>, DbErr>;
     /// How many rows have `column` equal to `value`.
     async fn count_where(
@@ -69,20 +88,24 @@ pub(crate) trait Repo: Send + Sync {
         column: &str,
         text: &str,
     ) -> Result<u64, DbErr>;
+    /// `None` if the new row would be outside `rows`, in which case it isn't
+    /// saved.
     async fn create(
         &self,
         db: &DatabaseConnection,
         input: Map<String, Value>,
-    ) -> Result<Value, DbErr>;
+        rows: &Rows,
+    ) -> Result<Option<Value>, DbErr>;
     async fn update(
         &self,
         db: &DatabaseConnection,
         id: i64,
         input: Map<String, Value>,
-    ) -> Result<Option<Value>, DbErr>;
+        rows: &Rows,
+    ) -> Result<Written, DbErr>;
     /// In a transaction, so what's removed along with the row comes back if
     /// the database refuses.
-    async fn delete(&self, db: &DatabaseTransaction, id: i64) -> Result<bool, DbErr>;
+    async fn delete(&self, db: &DatabaseTransaction, id: i64, rows: &Rows) -> Result<bool, DbErr>;
 }
 
 pub(crate) struct SeaRepo<E, A>(pub PhantomData<fn() -> (E, A)>);
@@ -96,6 +119,27 @@ where
     E::Column: FromStr,
 {
     E::Column::from_str(name).map_err(|_| DbErr::Custom(format!("unknown column `{name}`")))
+}
+
+/// Only the rows of `select` that are among `rows`.
+fn within<E: EntityTrait>(select: Select<E>, rows: &Rows) -> Select<E> {
+    match rows {
+        Rows::All => select,
+        Rows::None => select.filter(Expr::val(1).eq(0)),
+        Rows::Where(condition) => select.filter(condition.clone()),
+    }
+}
+
+/// The row with this id, if it's among `rows`.
+async fn one<E, C>(db: &C, id: i64, rows: &Rows) -> Result<Option<E::Model>, DbErr>
+where
+    E: EntityTrait,
+    E::Column: FromStr,
+    E::Model: Send + Sync,
+    C: ConnectionTrait,
+{
+    let select = E::find().filter(column::<E>("id")?.eq(id));
+    within(select, rows).one(db).await
 }
 
 /// Convert submitted JSON into column values, for the submitted columns only.
@@ -212,7 +256,7 @@ where
         db: &DatabaseConnection,
         query: Query,
     ) -> Result<(Vec<Value>, u64), DbErr> {
-        let mut select = E::find();
+        let mut select = within(E::find(), &query.rows);
         for (name, filter) in &query.filters {
             let backend = db.get_database_backend();
             select = match filter {
@@ -260,8 +304,13 @@ where
         Ok((rows, total))
     }
 
-    async fn find(&self, db: &DatabaseConnection, id: i64) -> Result<Option<Value>, DbErr> {
-        let model = E::find().filter(column::<E>("id")?.eq(id)).one(db).await?;
+    async fn find(
+        &self,
+        db: &DatabaseConnection,
+        id: i64,
+        rows: &Rows,
+    ) -> Result<Option<Value>, DbErr> {
+        let model = one::<E, _>(db, id, rows).await?;
         model.as_ref().map(to_json).transpose()
     }
 
@@ -270,9 +319,10 @@ where
         db: &DatabaseConnection,
         ids: Option<Vec<i64>>,
         limit: u64,
+        rows: &Rows,
     ) -> Result<Vec<Value>, DbErr> {
         let id = column::<E>("id")?;
-        let mut select = E::find().order_by(id, Order::Desc);
+        let mut select = within(E::find(), rows).order_by(id, Order::Desc);
         select = match ids {
             Some(ids) => select.filter(id.is_in(ids)),
             None => select.limit(limit),
@@ -308,12 +358,23 @@ where
         &self,
         db: &DatabaseConnection,
         input: Map<String, Value>,
-    ) -> Result<Value, DbErr> {
+        rows: &Rows,
+    ) -> Result<Option<Value>, DbErr> {
         let mut active = A::new();
         for (column, value) in values::<E, A>(input)? {
             active.set(column, value);
         }
-        to_json(&active.insert(db).await?)
+        let transaction = db.begin().await?;
+        let row = to_json(&active.insert(&transaction).await?)?;
+        if !matches!(rows, Rows::All) {
+            let id = row["id"].as_i64().unwrap_or_default();
+            if one::<E, _>(&transaction, id, rows).await?.is_none() {
+                transaction.rollback().await?;
+                return Ok(None);
+            }
+        }
+        transaction.commit().await?;
+        Ok(Some(row))
     }
 
     async fn update(
@@ -321,19 +382,27 @@ where
         db: &DatabaseConnection,
         id: i64,
         input: Map<String, Value>,
-    ) -> Result<Option<Value>, DbErr> {
-        let Some(model) = E::find().filter(column::<E>("id")?.eq(id)).one(db).await? else {
-            return Ok(None);
+        rows: &Rows,
+    ) -> Result<Written, DbErr> {
+        let transaction = db.begin().await?;
+        let Some(model) = one::<E, _>(&transaction, id, rows).await? else {
+            return Ok(Written::NotFound);
         };
         let mut active: A = model.into_active_model();
         for (column, value) in values::<E, A>(input)? {
             active.set(column, value);
         }
-        Ok(Some(to_json(&active.update(db).await?)?))
+        let row = to_json(&active.update(&transaction).await?)?;
+        if !matches!(rows, Rows::All) && one::<E, _>(&transaction, id, rows).await?.is_none() {
+            transaction.rollback().await?;
+            return Ok(Written::Outside);
+        }
+        transaction.commit().await?;
+        Ok(Written::Saved(row))
     }
 
-    async fn delete(&self, db: &DatabaseTransaction, id: i64) -> Result<bool, DbErr> {
-        let Some(model) = E::find().filter(column::<E>("id")?.eq(id)).one(db).await? else {
+    async fn delete(&self, db: &DatabaseTransaction, id: i64, rows: &Rows) -> Result<bool, DbErr> {
+        let Some(model) = one::<E, _>(db, id, rows).await? else {
             return Ok(false);
         };
         let active: A = model.into_active_model();

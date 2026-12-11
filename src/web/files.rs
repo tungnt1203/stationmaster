@@ -128,9 +128,10 @@ pub(super) async fn download(
     if !is_file_field(resource, &field) {
         return Err(Error::NotFound);
     }
+    let reach = admin.rows(&state, resource).await;
     let row = resource
         .repo
-        .find(&state.ctx.db, id)
+        .find(&state.ctx.db, id, &reach)
         .await?
         .ok_or(Error::NotFound)?;
     let path = row[&field]

@@ -6,7 +6,10 @@ use loco_rs::app::AppContext;
 use sea_orm::{DatabaseConnection, DbErr};
 use serde_json::{json, Map, Value};
 
-use crate::repo::{Filter, Query, Repo};
+use crate::{
+    repo::{Filter, Query, Repo},
+    Rows,
+};
 
 /// Columns the history table must have, besides `id`.
 pub(crate) const COLUMNS: [&str; 6] = [
@@ -49,7 +52,7 @@ pub(crate) async fn record(
     row.insert("action".into(), event.action.into());
     row.insert("user_pid".into(), event.user_pid.into());
     row.insert("changes".into(), json!(event.changes));
-    repo.create(db, row).await?;
+    repo.create(db, row, &Rows::All).await?;
     Ok(())
 }
 
@@ -70,6 +73,8 @@ pub(crate) async fn of(
             ("subject_id".to_string(), Filter::Equals(id.into())),
         ],
         scope: None,
+        // The caller has checked the user may see the record.
+        rows: Rows::All,
     };
     Ok(repo.list(db, query).await?.0)
 }

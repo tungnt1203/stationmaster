@@ -12,36 +12,46 @@ use serde_json::{json, Map, Value};
 
 use super::{auth::Admin, error::Error, files, history, locale::Lang, StationState};
 use crate::{
+    repo::Written,
     resource::{relations, Link, Write},
-    Action, Resource,
+    Action, Resource, Rows,
 };
 
 type Input = Json<Map<String, Value>>;
 
 /// Validate a submitted record, including what its foreign keys point to.
+/// `before` is the record being changed.
 async fn checked(
+    admin: &Admin,
     state: &StationState,
-    lang: &Lang,
     resource: &Resource,
     input: &Map<String, Value>,
     write: Write,
+    before: Option<&Value>,
 ) -> Result<Map<String, Value>, Error> {
-    let input = resource
+    let lang: &Lang = &admin.lang;
+    let mut input = resource
         .validate(input, &lang.messages, write)
         .map_err(Error::Invalid)?;
+    let targets = admin.target_rows(state, resource).await;
     let missing = relations::missing_references(
         &state.ctx.db,
         &state.station.resources,
         resource,
         &input,
+        &targets,
+        before,
         &lang.messages,
     )
     .await?;
-    if missing.is_empty() {
-        Ok(input)
-    } else {
-        Err(Error::Invalid(missing))
+    if !missing.is_empty() {
+        return Err(Error::Invalid(missing));
     }
+    if let Some(before) = before {
+        let all = &state.station.resources;
+        relations::keep_unseen(&state.ctx.db, all, resource, &targets, before, &mut input).await?;
+    }
+    Ok(input)
 }
 
 pub(super) async fn list(
@@ -51,7 +61,8 @@ pub(super) async fn list(
     Query(params): Query<HashMap<String, String>>,
 ) -> Result<Json<Value>, Error> {
     let resource = admin.resource(&state, &name, Action::Read).await?;
-    let query = list_query(&admin.lang, resource, &params)?;
+    let rows = admin.rows(&state, resource).await;
+    let query = list_query(&admin.lang, resource, &params, rows)?;
     page_of(&admin, &state, resource, query).await
 }
 
@@ -71,12 +82,14 @@ pub(super) async fn related(
         return Err(Error::NotFound);
     }
     let child = admin.resource(&state, &child, Action::Read).await?;
+    let reach = admin.rows(&state, parent).await;
     parent
         .repo
-        .find(&state.ctx.db, id)
+        .find(&state.ctx.db, id, &reach)
         .await?
         .ok_or(Error::NotFound)?;
-    let mut query = list_query(&admin.lang, child, &params)?;
+    let rows = admin.rows(&state, child).await;
+    let mut query = list_query(&admin.lang, child, &params, rows)?;
     query
         .filters
         .push((key, crate::repo::Filter::Equals(id.into())));
@@ -88,8 +101,10 @@ pub(super) fn list_query(
     lang: &Lang,
     resource: &Resource,
     params: &HashMap<String, String>,
+    rows: Rows,
 ) -> Result<crate::repo::Query, Error> {
     let mut query = resource.query(params);
+    query.rows = rows;
     query.filters = resource
         .filters(params, &lang.messages)
         .map_err(Error::Invalid)?;
@@ -137,8 +152,9 @@ pub(super) async fn add_labels(
     rows: &mut [Value],
 ) -> Result<(), Error> {
     let hidden = admin.hidden_targets(state, resource).await;
+    let targets = admin.target_rows(state, resource).await;
     let all = &state.station.resources;
-    relations::add_labels(&state.ctx.db, all, resource, &hidden, rows).await?;
+    relations::add_labels(&state.ctx.db, all, resource, &hidden, &targets, rows).await?;
     Ok(())
 }
 
@@ -148,9 +164,10 @@ pub(super) async fn show(
     Path((name, id)): Path<(String, i64)>,
 ) -> Result<Json<Value>, Error> {
     let resource = admin.resource(&state, &name, Action::Read).await?;
+    let reach = admin.rows(&state, resource).await;
     let mut row = resource
         .repo
-        .find(&state.ctx.db, id)
+        .find(&state.ctx.db, id, &reach)
         .await?
         .ok_or(Error::NotFound)?;
     relations::load_links(&state.ctx.db, resource, std::slice::from_mut(&mut row)).await?;
@@ -165,13 +182,19 @@ pub(super) async fn create(
     Json(input): Input,
 ) -> Result<(StatusCode, Json<Value>), Error> {
     let resource = admin.resource(&state, &name, Action::Create).await?;
-    let mut input = checked(&state, &admin.lang, resource, &input, Write::Create).await?;
+    let mut input = checked(&admin, &state, resource, &input, Write::Create, None).await?;
     let links = take_links(resource, &mut input);
-    let row = resource.repo.create(&state.ctx.db, input).await?;
-    let row = save_links(&state, resource, row, links).await?;
+    let reach = admin.rows(&state, resource).await;
+    let row = resource
+        .repo
+        .create(&state.ctx.db, input, &reach)
+        .await?
+        .ok_or(Error::OutsideRows)?;
+    let mut row = save_links(&state, resource, row, links).await?;
     if let Some(id) = row["id"].as_i64() {
         history::record(&state, &admin, resource, id, "create", None).await;
     }
+    add_labels(&admin, &state, resource, std::slice::from_mut(&mut row)).await?;
     Ok((StatusCode::CREATED, Json(resource.present(row))))
 }
 
@@ -204,29 +227,42 @@ async fn update(
     write: Write,
 ) -> Result<Json<Value>, Error> {
     let resource = admin.resource(state, name, Action::Update).await?;
-    let mut input = checked(state, &admin.lang, resource, input, write).await?;
-    let links = take_links(resource, &mut input);
+    let reach = admin.rows(state, resource).await;
     // What the record held before: to note what changed, and to clear out
     // files it lets go of.
-    let mut before = resource.repo.find(&state.ctx.db, id).await?;
-    if let Some(before) = &mut before {
-        relations::load_links(&state.ctx.db, resource, std::slice::from_mut(before)).await?;
-    }
+    let mut before = resource
+        .repo
+        .find(&state.ctx.db, id, &reach)
+        .await?
+        .ok_or(Error::NotFound)?;
+    relations::load_links(&state.ctx.db, resource, std::slice::from_mut(&mut before)).await?;
+    let mut input = checked(admin, state, resource, input, write, Some(&before)).await?;
+    let links = take_links(resource, &mut input);
     // A patch with nothing to change just returns the record.
     let row = if input.is_empty() {
-        resource.repo.find(&state.ctx.db, id).await?
+        resource
+            .repo
+            .find(&state.ctx.db, id, &reach)
+            .await?
+            .ok_or(Error::NotFound)?
     } else {
-        resource.repo.update(&state.ctx.db, id, input).await?
-    };
-    let row = row.ok_or(Error::NotFound)?;
-    let row = save_links(state, resource, row, links).await?;
-    if let Some(before) = before {
-        files::discard(state, resource, &before, Some(&row)).await;
-        let changes = resource.changes(&before, &row);
-        if !changes.is_empty() {
-            history::record(state, admin, resource, id, "update", Some(changes)).await;
+        match resource
+            .repo
+            .update(&state.ctx.db, id, input, &reach)
+            .await?
+        {
+            Written::Saved(row) => row,
+            Written::NotFound => return Err(Error::NotFound),
+            Written::Outside => return Err(Error::OutsideRows),
         }
+    };
+    let mut row = save_links(state, resource, row, links).await?;
+    files::discard(state, resource, &before, Some(&row)).await;
+    let changes = resource.changes(&before, &row);
+    if !changes.is_empty() {
+        history::record(state, admin, resource, id, "update", Some(changes)).await;
     }
+    add_labels(admin, state, resource, std::slice::from_mut(&mut row)).await?;
     Ok(Json(resource.present(row)))
 }
 
@@ -269,10 +305,18 @@ pub(super) async fn remove(
     Path((name, id)): Path<(String, i64)>,
 ) -> Result<StatusCode, Error> {
     let target = admin.resource(&state, &name, Action::Delete).await?;
+    let reach = admin.rows(&state, target).await;
+    let before = target
+        .repo
+        .find(&state.ctx.db, id, &reach)
+        .await?
+        .ok_or(Error::NotFound)?;
     // Refuse to leave other rows pointing at nothing.
     let used = relations::used_by(&state.ctx.db, &state.station.resources, target, id).await?;
     if let Some((by, count)) = used {
-        return Err(if admin.may(&state, by, Action::Read).await {
+        // The count covers every row, so only say it to someone who sees them all.
+        let sees_all = matches!(admin.rows(&state, by).await, Rows::All);
+        return Err(if sees_all && admin.may(&state, by, Action::Read).await {
             Error::InUse {
                 by: Box::new(by.clone()),
                 count,
@@ -281,15 +325,10 @@ pub(super) async fn remove(
             Error::InUseHidden
         });
     }
-    let before = target
-        .repo
-        .find(&state.ctx.db, id)
-        .await?
-        .ok_or(Error::NotFound)?;
     // Together: if the database refuses the delete, the links stay.
     let transaction = state.ctx.db.begin().await?;
     relations::unlink(&transaction, &state.station.resources, target, id).await?;
-    let deleted = target.repo.delete(&transaction, id).await?;
+    let deleted = target.repo.delete(&transaction, id, &reach).await?;
     transaction.commit().await?;
     if deleted {
         files::discard(&state, target, &before, None).await;
@@ -320,6 +359,11 @@ pub(super) async fn options(
     {
         return Ok(Json(Vec::new()));
     }
-    let choices = relations::choices(&state.ctx.db, &state.station.resources, target).await?;
+    let targets = admin.target_rows(&state, owner).await;
+    let Some(reach) = targets.get(target.resource.as_str()) else {
+        return Ok(Json(Vec::new()));
+    };
+    let all = &state.station.resources;
+    let choices = relations::choices(&state.ctx.db, all, target, reach).await?;
     Ok(Json(choices))
 }

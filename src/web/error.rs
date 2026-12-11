@@ -36,6 +36,8 @@ pub(super) enum Error {
     TooManyRows(u64),
     /// A custom action returned this error.
     ActionFailed(String),
+    /// Saving would put the record outside the rows the user may reach.
+    OutsideRows,
     /// What was uploaded as a picture isn't one the panel takes.
     NotAPicture,
     /// The app's storage refused.
@@ -59,7 +61,8 @@ impl Error {
             | Self::BadSelection
             | Self::TooManyRows(_)
             | Self::ActionFailed(_)
-            | Self::NotAPicture => StatusCode::UNPROCESSABLE_ENTITY,
+            | Self::NotAPicture
+            | Self::OutsideRows => StatusCode::UNPROCESSABLE_ENTITY,
             Self::InUse { .. } | Self::InUseHidden => StatusCode::CONFLICT,
             Self::Database(_) | Self::Storage(_) => StatusCode::INTERNAL_SERVER_ERROR,
         }
@@ -81,6 +84,7 @@ impl Error {
             Self::Database(_) => text("errors.database"),
             Self::Storage(_) => text("errors.storage"),
             Self::NotAPicture => text("errors.not_a_picture"),
+            Self::OutsideRows => text("errors.outside_rows"),
             Self::InUse { by, count } => lang.messages.t(
                 "errors.in_use",
                 &[

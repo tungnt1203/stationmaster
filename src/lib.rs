@@ -28,5 +28,7 @@ mod station;
 mod web;
 
 pub use card::Card;
-pub use resource::{Action, Choice, CustomAction, CustomFilter, Field, Kind, Resource, Target};
+pub use resource::{
+    Action, Choice, CustomAction, CustomFilter, Field, Kind, Resource, Rows, Target,
+};
 pub use station::Station;

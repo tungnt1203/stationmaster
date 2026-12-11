@@ -28,7 +28,8 @@ pub(super) async fn csv(
     if !resource.exportable {
         return Err(Error::NotFound);
     }
-    let mut query = records::list_query(&admin.lang, resource, &params)?;
+    let reach = admin.rows(&state, resource).await;
+    let mut query = records::list_query(&admin.lang, resource, &params, reach)?;
     (query.page, query.per_page) = (1, MAX_ROWS);
     let (mut rows, total) = resource.repo.list(&state.ctx.db, query).await?;
     // Better to refuse than to hand over part of the data unnoticed.

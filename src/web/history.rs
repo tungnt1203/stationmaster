@@ -7,7 +7,11 @@ use axum::{
 use serde_json::{json, Map, Value};
 
 use super::{auth::Admin, error::Error, StationState};
-use crate::{history, resource::rich_text, Action, Field, Kind, Resource};
+use crate::{
+    history,
+    resource::{relations, rich_text},
+    Action, Field, Kind, Resource, Rows,
+};
 
 /// Note that `admin` did `action` to a record, if the app keeps a history.
 ///
@@ -74,6 +78,45 @@ fn readable(resource: &Resource, key: &str, change: &Value) -> Value {
     }
 }
 
+/// Take links to rows the user can't reach out of many-to-many changes.
+async fn hide_unseen_links(
+    admin: &Admin,
+    state: &StationState,
+    resource: &Resource,
+    entries: &mut [Value],
+) -> Result<(), Error> {
+    let targets = admin.target_rows(state, resource).await;
+    for field in &resource.fields {
+        let (Some(_), Some(target)) = (&field.link, &field.target) else {
+            continue;
+        };
+        let Some(reach) = targets.get(target.resource.as_str()) else {
+            continue;
+        };
+        let Some(other) = relations::find(&state.station.resources, &target.resource) else {
+            continue;
+        };
+        if matches!(reach, Rows::All) {
+            continue;
+        }
+        for entry in entries.iter_mut() {
+            let Some(sides) = entry["changes"][&field.key].as_array_mut() else {
+                continue;
+            };
+            for side in sides.iter_mut().filter_map(Value::as_array_mut) {
+                let ids: Vec<i64> = side.iter().filter_map(Value::as_i64).collect();
+                let wanted = ids.len() as u64;
+                let seen = other
+                    .repo
+                    .pick(&state.ctx.db, Some(ids), wanted, reach)
+                    .await?;
+                side.retain(|id| seen.iter().any(|row| row["id"] == *id));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// What has happened to one record, newest first.
 pub(super) async fn show(
     admin: Admin,
@@ -82,15 +125,16 @@ pub(super) async fn show(
 ) -> Result<Json<Vec<Value>>, Error> {
     let resource = admin.resource(&state, &name, Action::Read).await?;
     let repo = state.station.history.as_ref().ok_or(Error::NotFound)?;
+    let reach = admin.rows(&state, resource).await;
     resource
         .repo
-        .find(&state.ctx.db, id)
+        .find(&state.ctx.db, id, &reach)
         .await?
         .ok_or(Error::NotFound)?;
     let rows = history::of(&**repo, &state.ctx.db, resource.repo.table(), id).await?;
     let names = history::names(&state.ctx, state.station.user_name.as_ref(), &rows).await;
 
-    let entries = rows
+    let entries: Vec<Value> = rows
         .iter()
         .map(|row| {
             let stored = row["action"].as_str().unwrap_or_default();
@@ -125,5 +169,7 @@ pub(super) async fn show(
             })
         })
         .collect();
+    let mut entries = entries;
+    hide_unseen_links(&admin, &state, resource, &mut entries).await?;
     Ok(Json(entries))
 }

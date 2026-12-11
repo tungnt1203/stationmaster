@@ -488,6 +488,36 @@ The actions are `Read`, `Create`, `Update` and `Delete`. A resource without a
 rule allows all of them. Without `Read`, a resource is invisible: it leaves the
 menu, other resources stop showing its names, and writing to it is refused too.
 
+## Rows per user
+
+Permissions say what someone may do with a resource. `rows` says **which
+records**: one shop's orders, or an author's own posts.
+
+```rust
+use sea_orm::{ColumnTrait, Condition};
+use stationmaster::Rows;
+
+orders::resource().rows(|ctx, user_pid| async move {
+    match shop_of(&ctx, &user_pid).await {
+        Some(shop) => Condition::all().add(orders::Column::ShopId.eq(shop)).into(),
+        None => Rows::None,
+    }
+})
+```
+
+Return a condition, `Rows::All` or `Rows::None`. Rows outside it don't exist as
+far as that user can tell:
+
+- They're left out of lists, search, exports, dropdowns and `has_many` lists,
+  and opening, editing, deleting or acting on one answers "not found".
+- A record can't be created or edited so that it ends up outside.
+- A record that already points at one keeps doing so when saved, without its
+  name being shown.
+
+Your own queries aren't limited: dashboard cards, and whatever a custom action
+looks up besides the records it was given. Nor are
+[pictures](#pictures) in rich text, which anyone with the address can see.
+
 ## Languages
 
 English by default. `en` and `vi` are built in.

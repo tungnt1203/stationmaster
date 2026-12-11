@@ -41,9 +41,10 @@ pub(super) async fn run(
     if ids.is_empty() || ids.len() > MAX_RECORDS {
         return Err(Error::BadSelection);
     }
+    let reach = admin.rows(&state, resource).await;
     let found = resource
         .repo
-        .pick(&state.ctx.db, Some(ids.clone()), MAX_RECORDS as u64)
+        .pick(&state.ctx.db, Some(ids.clone()), MAX_RECORDS as u64, &reach)
         .await?;
     if found.len() != ids.len() {
         return Err(Error::NotFound);
