@@ -51,7 +51,7 @@ export default function Show({ resource, resources, id, onError }: Props) {
           {resource.fields.filter((f) => f.on_show).map((f) => (
             <div key={f.key} className="gap-4 px-6 py-4 text-sm sm:grid sm:grid-cols-4">
               <dt className="font-medium text-slate-500">{f.label}</dt>
-              <dd className="sm:col-span-3"><Value field={f} row={row} recordUrl={endpoint(resource, id)} /></dd>
+              <dd className="sm:col-span-3"><Value field={f} row={row} recordUrl={endpoint(resource, id)} large /></dd>
             </div>
           ))}
         </dl>

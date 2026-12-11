@@ -1,9 +1,18 @@
 import { useEffect, useState } from 'react';
 import { type Choice, download, type Field, fileName, request, type Row, upload } from './api';
 import { locale, t } from './i18n';
+import Picture, { imageType } from './Picture';
+
+type ValueProps = {
+  field: Field;
+  row: Row;
+  recordUrl: string;
+  /** Room to show more, as on the detail page. */
+  large?: boolean;
+};
 
 /** How a stored value reads in the table and on the detail page. */
-export function Value({ field, row, recordUrl }: { field: Field; row: Row; recordUrl: string }) {
+export function Value({ field, row, recordUrl, large }: ValueProps) {
   const value = row[field.key];
   if (value === null || value === undefined || value === '' || (Array.isArray(value) && value.length === 0)) {
     return <span className="text-slate-400">—</span>;
@@ -30,14 +39,20 @@ export function Value({ field, row, recordUrl }: { field: Field; row: Row; recor
         </a>
       );
     case 'file': {
-      const name = fileName(String(value));
+      const path = String(value);
+      const name = fileName(path);
+      const url = `${recordUrl}/files/${field.key}`;
+      const image = imageType(path) !== undefined;
       return (
         <button
           type="button"
-          className="cursor-pointer text-indigo-600 hover:underline"
-          onClick={() => download(`${recordUrl}/files/${field.key}`, name).catch((e) => window.alert(e.message))}
+          title={name}
+          className="flex cursor-pointer flex-col items-start gap-2 text-indigo-600 hover:underline"
+          onClick={() => download(url, name).catch((e) => window.alert(e.message))}
         >
-          {name}
+          {image && <Picture source={url} path={path} large={large} />}
+          {/* In the table, a picture speaks for itself. */}
+          {(large || !image) && name}
         </button>
       );
     }
@@ -81,20 +96,28 @@ type InputProps = {
   choicesUrl: string;
   /** Where a `file` field sends its file. */
   uploadUrl: string;
+  /** Where the file already saved in a `file` field can be fetched. */
+  savedUrl?: string;
   /** Told when an upload starts and ends, so the form can wait for it. */
   onBusy?: (busy: boolean) => void;
   onError: (e: unknown) => void;
 };
 
-function FileInput({ field, value, onChange, uploadUrl, onBusy, onError }: InputProps) {
+function FileInput({ field, value, onChange, uploadUrl, savedUrl, onBusy, onError }: InputProps) {
   const [uploading, setUploading] = useState(false);
+  const [picked, setPicked] = useState<{ path: string; file: File }>();
   const path = typeof value === 'string' ? value : '';
+  // A new upload isn't on the record yet, so preview the file that was picked.
+  const source = picked?.path === path ? picked.file : savedUrl;
 
   const pick = (file: File) => {
     setUploading(true);
     onBusy?.(true);
     upload(uploadUrl, file)
-      .then(onChange)
+      .then((path) => {
+        setPicked({ path, file });
+        onChange(path);
+      })
       .catch(onError)
       .finally(() => {
         setUploading(false);
@@ -104,6 +127,7 @@ function FileInput({ field, value, onChange, uploadUrl, onBusy, onError }: Input
 
   return (
     <div className="flex flex-wrap items-center gap-3 py-1 text-sm">
+      {source && imageType(path) && <Picture source={source} path={path} />}
       {path && <span className="font-medium">{fileName(path)}</span>}
       <input
         id={field.key}
