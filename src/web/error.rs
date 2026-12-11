@@ -97,6 +97,26 @@ impl Error {
         }
     }
 
+    /// The message, for one failure among several in a response that
+    /// otherwise succeeds.
+    pub(super) fn reason(&self, lang: &Lang) -> String {
+        self.log();
+        let body = self.body(lang);
+        body["message"].as_str().unwrap_or_default().to_string()
+    }
+
+    /// What the app's developer needs to know, that the user isn't told.
+    fn log(&self) {
+        if let Self::Storage(err) = self {
+            tracing::error!(target: "loco_rs::stationmaster", error = %err, "admin panel storage error");
+        }
+        if let Self::Database(err) = self {
+            // Logged under `loco_rs` because Loco's default filter hides other
+            // crates.
+            tracing::error!(target: "loco_rs::stationmaster", error = %err, "admin panel database error");
+        }
+    }
+
     fn body(&self, lang: &Lang) -> Value {
         let text = |key| lang.messages.t(key, &[]);
         let message = match self {
@@ -154,13 +174,6 @@ pub(super) async fn translate(
     let Some(error) = response.extensions_mut().remove::<Arc<Error>>() else {
         return response;
     };
-    if let Error::Storage(err) = &*error {
-        tracing::error!(target: "loco_rs::stationmaster", error = %err, "admin panel storage error");
-    }
-    if let Error::Database(err) = &*error {
-        // Logged under `loco_rs` because Loco's default filter hides other
-        // crates.
-        tracing::error!(target: "loco_rs::stationmaster", error = %err, "admin panel database error");
-    }
+    error.log();
     (error.status(), Json(error.body(&lang))).into_response()
 }

@@ -20,6 +20,7 @@ list is done.
 - Trash: restore what was deleted
 - Search across resources
 - Your own pages
+- Edit many records at once
 - Scopes
 - Field types: text, number, boolean, select, date, email, password, JSON
 - Field options: help, placeholder, default, show or hide per page

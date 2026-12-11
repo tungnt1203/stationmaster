@@ -17,8 +17,8 @@ use crate::{
     Action,
 };
 
-/// Most records one run may cover.
-const MAX_RECORDS: usize = 500;
+/// Most records one run, or one bulk edit, may cover.
+pub(super) const MAX_RECORDS: usize = 500;
 
 #[derive(Deserialize)]
 pub(super) struct Chosen {

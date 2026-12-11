@@ -4,6 +4,7 @@
 mod actions;
 mod assets;
 mod auth;
+mod bulk;
 mod dashboard;
 mod error;
 mod export;
@@ -58,6 +59,7 @@ pub(crate) fn router(ctx: AppContext, station: Station) -> Router {
         .route("/resources/{name}/options/{field}", get(records::options))
         .route("/resources/{name}/export", get(export::csv))
         .route("/resources/{name}/actions/{key}", post(actions::run))
+        .route("/resources/{name}/bulk", post(bulk::edit))
         .route(
             "/resources/{name}/uploads/{field}",
             post(files::upload).layer(DefaultBodyLimit::max(files::MAX_BYTES)),
