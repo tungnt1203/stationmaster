@@ -536,3 +536,13 @@ cd ui && npm install && npm run build
 ```
 
 See [loco_admin](https://github.com/tungnt1203/loco_admin) for a working app.
+
+## License
+
+Copyright (c) 2026 tungnt1203.
+
+Licensed under either the [MIT license](LICENSE-MIT) or the
+[Apache License 2.0](LICENSE-APACHE), at your option.
+
+Unless you state otherwise, any contribution you submit for inclusion in this
+project is licensed the same way, without any additional terms.
