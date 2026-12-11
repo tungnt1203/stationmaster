@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ApiError, type Meta, request, session } from './api';
+import CustomPage from './CustomPage';
 import Dashboard from './Dashboard';
 import Form from './Form';
 import GlobalSearch from './GlobalSearch';
@@ -10,7 +11,8 @@ import Login from './Login';
 import Menu from './Menu';
 import Show from './Show';
 
-// Routes: #/ (the dashboard, if any), #/{resource}, #/{resource}/new, #/{resource}/{id}[/edit].
+// Routes: #/ (the dashboard, if any), #/{resource}, #/{resource}/new, #/{resource}/{id}[/edit],
+// and #/_pages/{key} for the app's own pages.
 // `new` may be followed by `?{key}={id}&from={resource}`, to start a related record,
 // and a list by what it's showing (see `listUrl.ts`).
 const readHash = () => {
@@ -78,9 +80,13 @@ export default function App() {
   const [name, second, third] = path.parts;
   const onDashboard = meta.dashboard && !name;
   const resource = meta.resources.find((r) => r.name === name) ?? meta.resources[0];
+  // With no resource to open, the panel starts on its first page.
+  const own =
+    name === '_pages' ? meta.pages.find((p) => p.key === second) : !resource && !onDashboard ? meta.pages[0] : undefined;
 
   const page = () => {
     if (onDashboard) return <Dashboard onError={onError} />;
+    if (own) return <CustomPage key={`${own.key}/${visit}`} page={own} onError={onError} />;
     if (!resource) return <p>{t('app.no_resources')}</p>;
     // `key` gives each page fresh state when the URL changes.
     const key = `${resource.name}/${visit}`;
@@ -101,7 +107,7 @@ export default function App() {
           {meta.title}
         </a>
         {meta.search && <GlobalSearch onError={onError} />}
-        <Menu meta={meta} current={onDashboard ? undefined : resource?.name} />
+        <Menu meta={meta} current={onDashboard ? '#/' : own ? `#/_pages/${own.key}` : `#/${resource?.name}`} />
         <div className="mt-4 flex flex-col items-start gap-2 md:mt-auto">
           <LocaleSwitcher />
           <button type="button" className="btn" onClick={() => logout()}>

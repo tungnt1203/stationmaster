@@ -23,6 +23,7 @@ mod card;
 mod history;
 mod i18n;
 mod id;
+mod page;
 mod repo;
 mod resource;
 mod station;
@@ -31,6 +32,7 @@ mod write;
 
 pub use card::Card;
 pub use id::Id;
+pub use page::{Page, PageRequest};
 pub use resource::{
     Action, ActionContext, Choice, CustomAction, CustomFilter, Deletion, Field, Kind, Resource,
     Rows, Saved, Saving, Target,

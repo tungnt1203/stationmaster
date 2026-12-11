@@ -508,6 +508,55 @@ Everyone let into the panel sees every card. Limit one with
 `.authorize(|ctx, user_pid| async move { ... })`. Translate headings under
 `groups.Shop` and card titles under `cards.users`.
 
+## Your own pages
+
+For a report or a tool that isn't a table, add a page. Your server code loads
+the data:
+
+```rust
+use serde_json::json;
+use stationmaster::Page;
+
+Station::new("My App")
+    .page(
+        Page::new("sales", "Sales report")
+            .icon("📈")
+            .load(|request| async move {
+                let year = request.params.get("year").cloned();
+                sales_in(&request.ctx, year).await.map_err(|e| e.to_string())
+            }),
+    )
+    .script(include_str!("admin.js"))
+```
+
+and your JavaScript draws it, under the same key:
+
+```js
+// admin.js
+stationmaster.page('sales', {
+  render(el, data, { reload }) {
+    const total = document.createElement('p');
+    total.textContent = `Total: ${data.total}`;
+    const lastYear = document.createElement('button');
+    lastYear.className = 'btn';
+    lastYear.textContent = '2025';
+    // Loads again, with these as `request.params`.
+    lastYear.onclick = () => reload({ year: '2025' });
+    el.append(total, lastYear);
+  },
+});
+```
+
+`render` may return a function, called before the page is drawn again or left.
+Set text with `textContent`, not `innerHTML`: your data may hold what users
+typed.
+
+Everyone let into the panel sees every page. Limit one with
+`.authorize(|ctx, user_pid| async move { ... })`: a page runs your own queries,
+so resource permissions don't apply to it by themselves. `.group("Shop")` puts
+it under a menu heading with resources of that group, and `pages.sales` in a
+locale file translates its name.
+
 ## Filters
 
 Mark a field and the list gets a filter for it:

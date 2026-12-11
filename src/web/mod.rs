@@ -11,6 +11,7 @@ mod files;
 mod history;
 mod locale;
 mod meta;
+mod pages;
 mod records;
 mod search;
 
@@ -49,6 +50,7 @@ pub(crate) fn router(ctx: AppContext, station: Station) -> Router {
         .route("/locale", get(meta::locale))
         .route("/dashboard", get(dashboard::show))
         .route("/search", get(search::search))
+        .route("/pages/{key}", get(pages::show))
         .route(
             "/resources/{name}",
             get(records::list).post(records::create),
