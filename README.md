@@ -117,7 +117,7 @@ products::resource().title("name")
 ## Many-to-many
 
 Tie a record to any number of others through a join table, such as one made by
-`cargo loco generate model --link`:
+`cargo loco generate migration CreateJoinTableProductsAndTags`:
 
 ```rust
 use crate::models::_entities::product_tags;
@@ -155,7 +155,12 @@ async fn after_context(ctx: AppContext) -> Result<AppContext> {
 ```
 
 Uploads are limited to 10 MB and always download rather than open in the
-browser. Replacing or deleting a record leaves the old file in storage.
+browser.
+
+When a record is deleted, or its file replaced or removed, the panel deletes
+the old file, unless another record still holds it. It only deletes files it
+uploaded itself. A file stays in storage if its form is never saved, or if the
+record is changed outside the panel's create, edit and delete.
 
 ## Menu
 

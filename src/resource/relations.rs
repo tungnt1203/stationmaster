@@ -179,7 +179,7 @@ pub(crate) async fn used_by<'a>(
             if points_at(resources, field, target) {
                 let count = match &field.link {
                     Some(link) => link.0.count_to(db, id).await?,
-                    None => other.repo.count_where(db, &field.key, id).await?,
+                    None => other.repo.count_where(db, &field.key, id.into()).await?,
                 };
                 if count > 0 {
                     return Ok(Some((other, count)));

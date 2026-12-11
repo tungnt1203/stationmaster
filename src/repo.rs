@@ -47,7 +47,7 @@ pub(crate) trait Repo: Send + Sync {
         &self,
         db: &DatabaseConnection,
         column: &str,
-        value: i64,
+        value: sea_orm::Value,
     ) -> Result<u64, DbErr>;
     async fn create(
         &self,
@@ -208,7 +208,7 @@ where
         &self,
         db: &DatabaseConnection,
         name: &str,
-        value: i64,
+        value: sea_orm::Value,
     ) -> Result<u64, DbErr> {
         E::find()
             .filter(column::<E>(name)?.eq(value))

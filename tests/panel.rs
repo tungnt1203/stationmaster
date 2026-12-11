@@ -97,7 +97,7 @@ mod accounts {
     impl ActiveModelBehavior for ActiveModel {}
 }
 
-/// A join table without an id, as `cargo loco generate model --link` makes.
+/// A join table without an id, as Loco's `CreateJoinTable` migration makes.
 mod product_tags {
     use sea_orm::entity::prelude::*;
     use serde::{Deserialize, Serialize};
@@ -1635,6 +1635,11 @@ const DOCUMENTS: &str = "/admin/api/resources/documents";
 
 /// Documents with a file, kept in memory. `staff` may only read.
 async fn documents_app() -> App {
+    documents_with_storage().await.0
+}
+
+/// The same, handing out the context to look into its storage.
+async fn documents_with_storage() -> (App, AppContext) {
     let mut ctx = context().await;
     ctx.storage = loco_rs::storage::Storage::single(loco_rs::storage::drivers::mem::new()).into();
     ctx.db
@@ -1650,7 +1655,7 @@ async fn documents_app() -> App {
         .authorize(|_, _| async { true })
         .mount(Router::new(), &ctx)
         .unwrap();
-    App { router }
+    (App { router }, ctx)
 }
 
 impl App {
@@ -1760,4 +1765,61 @@ async fn uploading_needs_permission_to_write_and_a_file_field() {
         app.raw("POST", &url, "admin", too_big).await.0,
         StatusCode::PAYLOAD_TOO_LARGE
     );
+}
+
+async fn in_storage(ctx: &AppContext, path: &str) -> bool {
+    ctx.storage
+        .download::<Vec<u8>>(std::path::Path::new(path))
+        .await
+        .is_ok()
+}
+
+#[tokio::test]
+async fn a_file_is_deleted_once_no_record_holds_it() {
+    let (app, ctx) = documents_with_storage().await;
+    let (first, second) = (app.upload("a", b"a").await, app.upload("b", b"b").await);
+    let document = |path: &str| json!({ "name": "A", "attachment": path });
+    let (_, one) = app.post(DOCUMENTS, document(&first)).await;
+    let (_, two) = app.post(DOCUMENTS, document(&first)).await;
+    let one = format!("{DOCUMENTS}/{}", one["id"]);
+    let two = format!("{DOCUMENTS}/{}", two["id"]);
+
+    // Changing something else keeps the file.
+    app.patch(&one, json!({ "name": "B" })).await;
+    app.put(&one, json!({ "name": "C" })).await;
+    assert!(in_storage(&ctx, &first).await);
+
+    // Replaced on one record, but the other still holds it.
+    app.patch(&one, document(&second)).await;
+    assert!(in_storage(&ctx, &first).await);
+    assert_eq!(app.delete(&two).await.0, StatusCode::NO_CONTENT);
+    assert!(!in_storage(&ctx, &first).await);
+
+    // Removing it from a record deletes it too.
+    assert!(in_storage(&ctx, &second).await);
+    app.patch(&one, json!({ "attachment": null })).await;
+    assert!(!in_storage(&ctx, &second).await);
+}
+
+#[tokio::test]
+async fn a_file_the_panel_did_not_upload_is_left_alone() {
+    let (app, ctx) = documents_with_storage().await;
+    let path = "imports/report.pdf";
+    ctx.storage
+        .upload(std::path::Path::new(path), &"kept".into())
+        .await
+        .unwrap();
+    // As the app itself might have saved it.
+    let row = documents::ActiveModel {
+        name: sea_orm::Set("A".to_string()),
+        attachment: sea_orm::Set(Some(path.to_string())),
+        ..Default::default()
+    };
+    let row = sea_orm::ActiveModelTrait::insert(row, &ctx.db)
+        .await
+        .unwrap();
+
+    let url = format!("{DOCUMENTS}/{}", row.id);
+    assert_eq!(app.delete(&url).await.0, StatusCode::NO_CONTENT);
+    assert!(in_storage(&ctx, path).await);
 }
