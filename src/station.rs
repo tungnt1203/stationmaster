@@ -298,6 +298,36 @@ impl Station {
                 )));
             }
             let asked = resource.actions.iter().flat_map(|a| &a.fields);
+            if let Some((field, wrong)) = resource
+                .fields
+                .iter()
+                .chain(asked.clone())
+                .find_map(|f| Some((f, f.bad_constraint()?)))
+            {
+                return Err(Error::Message(format!(
+                    "admin resource `{}`: field `{}`: {wrong}",
+                    resource.name, field.key
+                )));
+            }
+            for field in &resource.fields {
+                let within = field.constraints.unique.as_ref();
+                if let Some(column) = within.and_then(|u| u.within.as_ref()) {
+                    if resource.repo.nullable(column).is_none() {
+                        return Err(Error::Message(format!(
+                            "admin resource `{}`: field `{}` is unique within `{column}`, \
+                             which isn't a column",
+                            resource.name, field.key
+                        )));
+                    }
+                }
+            }
+            if let Some(field) = asked.clone().find(|f| f.constraints.unique.is_some()) {
+                return Err(Error::Message(format!(
+                    "admin resource `{}`: field `{}` of an action can't be unique, there's \
+                     no column behind it",
+                    resource.name, field.key
+                )));
+            }
             if let Some(field) = resource
                 .fields
                 .iter()

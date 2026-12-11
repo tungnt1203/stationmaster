@@ -38,6 +38,8 @@ pub(super) enum Error {
     ActionFailed(String),
     /// Saving would put the record outside the rows the user may reach.
     OutsideRows,
+    /// The database already has such a record.
+    Duplicate,
     /// What was uploaded as a picture isn't one the panel takes.
     NotAPicture,
     /// The app's storage refused.
@@ -52,6 +54,7 @@ impl From<Failure> for Error {
             Failure::NotFound => Self::NotFound,
             Failure::Invalid(errors) => Self::Invalid(errors),
             Failure::OutsideRows => Self::OutsideRows,
+            Failure::Duplicate => Self::Duplicate,
             Failure::Rejected(message) => Self::ActionFailed(message),
             Failure::InUse { by, count } => Self::InUse { by, count },
             Failure::InUseHidden => Self::InUseHidden,
@@ -77,7 +80,8 @@ impl Error {
             | Self::TooManyRows(_)
             | Self::ActionFailed(_)
             | Self::NotAPicture
-            | Self::OutsideRows => StatusCode::UNPROCESSABLE_ENTITY,
+            | Self::OutsideRows
+            | Self::Duplicate => StatusCode::UNPROCESSABLE_ENTITY,
             Self::InUse { .. } | Self::InUseHidden => StatusCode::CONFLICT,
             Self::Database(_) | Self::Storage(_) => StatusCode::INTERNAL_SERVER_ERROR,
         }
@@ -100,6 +104,7 @@ impl Error {
             Self::Storage(_) => text("errors.storage"),
             Self::NotAPicture => text("errors.not_a_picture"),
             Self::OutsideRows => text("errors.outside_rows"),
+            Self::Duplicate => text("errors.duplicate"),
             Self::InUse { by, count } => lang.messages.t(
                 "errors.in_use",
                 &[

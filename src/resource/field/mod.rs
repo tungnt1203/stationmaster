@@ -2,6 +2,7 @@
 //! some kinds need besides.
 
 mod computed;
+mod constraints;
 mod password;
 pub(crate) mod picture;
 pub(crate) mod rich_text;
@@ -18,6 +19,7 @@ use serde_json::Value;
 
 use crate::resource::{access::Gate, Link};
 use computed::Computer;
+use constraints::Constraints;
 use password::Hasher;
 use rules::Rules;
 
@@ -88,6 +90,8 @@ pub struct Field {
     #[serde(skip)]
     pub(crate) rules: Rules,
     #[serde(skip)]
+    pub(crate) constraints: Constraints,
+    #[serde(skip)]
     pub(crate) link: Option<Link>,
     /// Which of the resource's panels or tabs it's in.
     pub(crate) section: Option<usize>,
@@ -126,6 +130,7 @@ impl Field {
             compute: None,
             hasher: None,
             rules: Rules::default(),
+            constraints: Constraints::default(),
             link: None,
             section: None,
             component: None,

@@ -14,7 +14,7 @@ list is done.
 - Rich text editor, with pictures
 - `belongs_to` and `has_many`
 - Computed fields
-- Your own validations
+- Validations: length, range, pattern, unique, and your own
 - Scopes
 - Field types: text, number, boolean, select, date, email, password, JSON
 - Field options: help, placeholder, default, show or hide per page

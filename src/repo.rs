@@ -87,6 +87,13 @@ pub(crate) trait Repo: Send + Sync {
         limit: u64,
         rows: &Rows,
     ) -> Result<Vec<Value>, DbErr>;
+    /// Whether a row, other than `except`, holds all of these values.
+    async fn exists(
+        &self,
+        db: &DatabaseConnection,
+        values: Map<String, Value>,
+        except: Option<Id>,
+    ) -> Result<bool, DbErr>;
     /// How many rows have `column` equal to `value`.
     async fn count_where(
         &self,
@@ -415,6 +422,29 @@ where
         }
         let found = select.order_by(age::<E>()?, Order::Desc).limit(limit);
         found.all(db).await?.iter().map(to_json).collect()
+    }
+
+    async fn exists(
+        &self,
+        db: &DatabaseConnection,
+        held: Map<String, Value>,
+        except: Option<Id>,
+    ) -> Result<bool, DbErr> {
+        let mut select = E::find();
+        // A null isn't a value to convert: it's matched as one.
+        let (blank, filled): (Map<_, _>, Map<_, _>) =
+            held.into_iter().partition(|(_, value)| value.is_null());
+        for name in blank.keys() {
+            select = select.filter(column::<E>(name)?.is_null());
+        }
+        for (column, value) in values::<E, A>(filled)? {
+            let value = column.save_as(Expr::val(value));
+            select = select.filter(Expr::col(column.as_column_ref()).eq(value));
+        }
+        if let Some(id) = except {
+            select = select.filter(column::<E>("id")?.ne(id));
+        }
+        Ok(select.limit(1).one(db).await?.is_some())
     }
 
     async fn count_where(

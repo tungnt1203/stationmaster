@@ -82,6 +82,13 @@ values:
 errors:
   required: "%{field} can't be blank"
   invalid: "%{field} is invalid"
+  too_short: "%{field} must be at least %{count} characters"
+  too_long: "%{field} must be at most %{count} characters"
+  bad_format: "%{field} isn't in the right format"
+  too_small: "%{field} must be %{min} or more"
+  too_big: "%{field} must be %{max} or less"
+  taken: "%{field} is already taken"
+  duplicate: "Not saved: a record like this already exists"
   missing_reference: "%{field} doesn't exist"
   in_use: "Can't delete: used by %{count} items in \"%{resource}\""
   unauthorized: You're not signed in

@@ -19,3 +19,4 @@ mod records;
 mod relations;
 mod rich_text;
 mod rows;
+mod validations;

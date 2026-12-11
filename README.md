@@ -490,7 +490,32 @@ Translate the name with `resources.products.filters.stock`, and the choices with
 
 ## Validations
 
-Add your own rules to any field. The error shows under the input:
+The common rules are ready-made:
+
+```rust
+Field::text("sku").unique().min_len(3).max_len(20).pattern(r"^[A-Z0-9-]+$")
+Field::text("slug").unique_within("shop_id")
+Field::number("quantity").min(0).max(999)
+```
+
+| Rule | For | Refuses |
+|---|---|---|
+| `min_len`, `max_len` | text, email, password | too few or too many characters |
+| `pattern` | text, email, password | text the regular expression doesn't match; anchor it with `^` and `$` to match the whole value |
+| `min`, `max` | numbers | numbers outside the range (the ends are allowed) |
+| `unique` | text, numbers, select, date, `belongs_to` | a value another record already has |
+| `unique_within(column)` | the same | the same, counting only records that share `column` |
+
+Errors show under the input, in the user's language. Blank values are left to
+`required`. A rule that makes no sense, such as a broken pattern, stops the app
+at boot.
+
+`unique` counts every record, including ones the user can't see. It checks just
+before saving, so keep a unique index in the database too: that's what stops two
+people saving the same value at once. The index's refusal shows under the field
+as well.
+
+For anything else, write the rule yourself:
 
 ```rust
 Field::number("price").validate(|price| {
@@ -502,8 +527,8 @@ Field::number("price").validate(|price| {
 })
 ```
 
-Blank values are left to `required`. To translate a message, return a key from
-your locale files, such as `errors.price_too_low`.
+To translate a message, return a key from your locale files, such as
+`errors.price_too_low`.
 
 ## Scopes
 

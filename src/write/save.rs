@@ -24,11 +24,14 @@ impl Actor<'_> {
         let mut input = self.checked(resource, input, Write::Create, None).await?;
         let links = take_links(resource, &mut input);
         let input = resource.saving(self.ctx, self.pid, None, input).await?;
+        self.check_unique(whole, &input, None).await?;
         let reach = self.rows(resource).await;
+        let columns: Vec<String> = input.keys().cloned().collect();
         let row = resource
             .repo
             .create(&self.ctx.db, input, &reach)
-            .await?
+            .await
+            .map_err(|e| self.write_failed(whole, &columns, e))?
             .ok_or(Failure::OutsideRows)?;
         let row = self.save_links(whole, row, links).await?;
         if let Some(id) = Id::from_json(&row["id"]) {
@@ -66,6 +69,8 @@ impl Actor<'_> {
         let input = resource
             .saving(self.ctx, self.pid, Some(&before), input)
             .await?;
+        self.check_unique(whole, &input, Some((id, &before)))
+            .await?;
         // A patch with nothing to change just returns the record.
         let row = if input.is_empty() {
             resource
@@ -74,10 +79,12 @@ impl Actor<'_> {
                 .await?
                 .ok_or(Failure::NotFound)?
         } else {
+            let columns: Vec<String> = input.keys().cloned().collect();
             match resource
                 .repo
                 .update(&self.ctx.db, id, input, &reach)
-                .await?
+                .await
+                .map_err(|e| self.write_failed(whole, &columns, e))?
             {
                 Written::Saved(row) => row,
                 Written::NotFound => return Err(Failure::NotFound),
