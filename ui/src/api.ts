@@ -1,6 +1,6 @@
 import { chosenLocale } from './i18n';
 
-export type Kind = 'text' | 'textarea' | 'number' | 'boolean' | 'select' | 'datetime' | 'belongs_to' | 'computed';
+export type Kind = 'text' | 'textarea' | 'number' | 'boolean' | 'select' | 'datetime' | 'belongs_to' | 'computed' | 'date' | 'email' | 'password' | 'json';
 
 export type Field = {
   key: string;
@@ -14,6 +14,11 @@ export type Field = {
   searchable: boolean;
   filterable: boolean;
   on_index: boolean;
+  on_show: boolean;
+  on_form: boolean;
+  help: string | null;
+  placeholder: string | null;
+  default: unknown;
 };
 
 export type HasMany = { resource: string; key: string };

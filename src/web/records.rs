@@ -10,7 +10,10 @@ use axum::{
 use serde_json::{json, Map, Value};
 
 use super::{auth::Admin, error::Error, locale::Lang, StationState};
-use crate::{resource::relations, Action, Resource};
+use crate::{
+    resource::{relations, Write},
+    Action, Resource,
+};
 
 type Input = Json<Map<String, Value>>;
 
@@ -20,10 +23,10 @@ async fn checked(
     lang: &Lang,
     resource: &Resource,
     input: &Map<String, Value>,
-    partial: bool,
+    write: Write,
 ) -> Result<Map<String, Value>, Error> {
     let input = resource
-        .validate(input, &lang.messages, partial)
+        .validate(input, &lang.messages, write)
         .map_err(Error::Invalid)?;
     let missing = relations::missing_references(
         &state.ctx.db,
@@ -153,7 +156,7 @@ pub(super) async fn create(
     Json(input): Input,
 ) -> Result<(StatusCode, Json<Value>), Error> {
     let resource = admin.resource(&state, &name, Action::Create).await?;
-    let input = checked(&state, &admin.lang, resource, &input, false).await?;
+    let input = checked(&state, &admin.lang, resource, &input, Write::Create).await?;
     let row = resource.repo.create(&state.ctx.db, input).await?;
     Ok((StatusCode::CREATED, Json(resource.present(row))))
 }
@@ -165,7 +168,7 @@ pub(super) async fn replace(
     Path((name, id)): Path<(String, i64)>,
     Json(input): Input,
 ) -> Result<Json<Value>, Error> {
-    update(&admin, &state, &name, id, &input, false).await
+    update(&admin, &state, &name, id, &input, Write::Replace).await
 }
 
 /// `PATCH`: only the fields in the body change.
@@ -175,7 +178,7 @@ pub(super) async fn modify(
     Path((name, id)): Path<(String, i64)>,
     Json(input): Input,
 ) -> Result<Json<Value>, Error> {
-    update(&admin, &state, &name, id, &input, true).await
+    update(&admin, &state, &name, id, &input, Write::Patch).await
 }
 
 async fn update(
@@ -184,10 +187,10 @@ async fn update(
     name: &str,
     id: i64,
     input: &Map<String, Value>,
-    partial: bool,
+    write: Write,
 ) -> Result<Json<Value>, Error> {
     let resource = admin.resource(state, name, Action::Update).await?;
-    let input = checked(state, &admin.lang, resource, input, partial).await?;
+    let input = checked(state, &admin.lang, resource, input, write).await?;
     // A patch with nothing to change just returns the record.
     let row = if input.is_empty() {
         resource.repo.find(&state.ctx.db, id).await?

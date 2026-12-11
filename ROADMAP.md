@@ -10,6 +10,8 @@ list is done.
 - Search, sorting, pagination, filters
 - `belongs_to` and `has_many`
 - Computed fields
+- Field types: text, number, boolean, select, date, email, password, JSON
+- Field options: help, placeholder, default, show or hide per page
 - Custom actions, on one record or many
 - Per-resource permissions
 - Translations
@@ -17,9 +19,6 @@ list is done.
 
 ## To do
 
-- **More field types:** date, email, password, hidden, badge, JSON
-- **Field options:** help text, placeholder, default value, show or hide per
-  page
 - **Validations:** your own rules, with their messages
 - **Scopes:** named tabs over a list, such as "Published"
 - **Actions with a form:** ask for input before running

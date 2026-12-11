@@ -1,6 +1,7 @@
 use serde::Serialize;
+use serde_json::Value;
 
-use super::computed::Computer;
+use super::{computed::Computer, password::Hasher};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -13,6 +14,10 @@ pub enum Kind {
     Datetime,
     BelongsTo,
     Computed,
+    Date,
+    Email,
+    Password,
+    Json,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -47,8 +52,18 @@ pub struct Field {
     pub searchable: bool,
     pub filterable: bool,
     pub on_index: bool,
+    pub on_show: bool,
+    pub on_form: bool,
+    /// A hint under the input.
+    pub help: Option<String>,
+    /// Greyed-out text in an empty input.
+    pub placeholder: Option<String>,
+    /// The value a new record starts with.
+    pub default: Option<Value>,
     #[serde(skip)]
     pub(crate) compute: Option<Computer>,
+    #[serde(skip)]
+    pub(crate) hasher: Option<Hasher>,
 }
 
 impl Field {
@@ -66,7 +81,13 @@ impl Field {
             searchable: false,
             filterable: false,
             on_index: true,
+            on_show: true,
+            on_form: true,
+            help: None,
+            placeholder: None,
+            default: None,
             compute: None,
+            hasher: None,
         }
     }
 
@@ -103,6 +124,21 @@ impl Field {
     /// A timestamp. Always read-only.
     pub fn datetime(key: &str) -> Self {
         Self::new(key, Kind::Datetime).readonly()
+    }
+
+    /// A day without a time, as `2026-01-31`.
+    pub fn date(key: &str) -> Self {
+        Self::new(key, Kind::Date)
+    }
+
+    /// Text that must look like an email address.
+    pub fn email(key: &str) -> Self {
+        Self::new(key, Kind::Email)
+    }
+
+    /// Any JSON, edited as text. Hidden from the table.
+    pub fn json(key: &str) -> Self {
+        Self::new(key, Kind::Json).hide_on_index()
     }
 
     /// A foreign key: `key` holds the id of a row in `resource`, shown by its
@@ -175,6 +211,51 @@ impl Field {
     pub fn hide_on_index(mut self) -> Self {
         self.on_index = false;
         self
+    }
+
+    /// Leave it off the record's own page.
+    #[must_use]
+    pub fn hide_on_show(mut self) -> Self {
+        self.on_show = false;
+        self
+    }
+
+    /// Leave it off the new and edit forms. The panel then never writes it,
+    /// except for its [`Field::default`] on new records.
+    #[must_use]
+    pub fn hide_on_form(mut self) -> Self {
+        self.on_form = false;
+        self
+    }
+
+    /// A hint shown under the input.
+    #[must_use]
+    pub fn help(mut self, text: &str) -> Self {
+        self.help = Some(text.to_string());
+        self
+    }
+
+    /// Greyed-out text shown while the input is empty.
+    #[must_use]
+    pub fn placeholder(mut self, text: &str) -> Self {
+        self.placeholder = Some(text.to_string());
+        self
+    }
+
+    /// What a new record starts with.
+    ///
+    /// ```ignore
+    /// Field::boolean("active").default(true)
+    /// ```
+    #[must_use]
+    pub fn default(mut self, value: impl Into<Value>) -> Self {
+        self.default = Some(value.into());
+        self
+    }
+
+    /// Whether a submitted value may be saved.
+    pub(crate) fn writable(&self) -> bool {
+        !self.readonly && self.on_form
     }
 }
 

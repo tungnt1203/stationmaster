@@ -77,6 +77,12 @@ impl Messages {
     pub fn field(&self, resource: &Resource, field: &Field) -> Field {
         let mut translated = field.clone();
         translated.label = self.field_label(resource, field);
+        let text = |section: &str, written: &Option<String>| {
+            let key = format!("resources.{}.{section}.{}", resource.name, field.key);
+            self.0.get(&key).cloned().or_else(|| written.clone())
+        };
+        translated.help = text("help", &field.help);
+        translated.placeholder = text("placeholders", &field.placeholder);
         for choice in &mut translated.options {
             let key = format!(
                 "resources.{}.options.{}.{}",

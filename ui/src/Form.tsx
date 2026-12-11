@@ -1,20 +1,39 @@
 import { type FormEvent, useEffect, useState } from 'react';
-import { ApiError, endpoint, request, type Resource, type Row } from './api';
+import { ApiError, endpoint, type Field, request, type Resource, type Row } from './api';
 import { Input } from './fields';
 import { t } from './i18n';
 
 type Props = { resource: Resource; id?: string; onError: (e: unknown) => void };
 
+const jsonText = (value: unknown) => (value === null ? '' : JSON.stringify(value, null, 2));
+
+/** What a new record's form starts with. */
+const defaults = (fields: Field[]) =>
+  Object.fromEntries(
+    fields
+      .filter((f) => f.default !== null)
+      .map((f) => [f.key, f.kind === 'json' ? jsonText(f.default) : f.default]),
+  );
+
 export default function Form({ resource, id, onError }: Props) {
-  const fields = resource.fields.filter((f) => !f.readonly);
+  const fields = resource.fields.filter((f) => !f.readonly && f.on_form);
   const base = `#/${resource.name}`;
   const back = id ? `${base}/${id}` : base;
-  const [values, setValues] = useState<Record<string, unknown> | undefined>(id ? undefined : {});
+  const [values, setValues] = useState<Record<string, unknown> | undefined>(
+    id ? undefined : defaults(fields),
+  );
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    if (id) request<Row>(endpoint(resource, id)).then(setValues).catch(onError);
+    if (!id) return;
+    request<Row>(endpoint(resource, id))
+      .then((row) => {
+        // JSON is edited as text.
+        const json = fields.filter((f) => f.kind === 'json');
+        setValues({ ...row, ...Object.fromEntries(json.map((f) => [f.key, jsonText(row[f.key])])) });
+      })
+      .catch(onError);
   }, []);
 
   const submit = (event: FormEvent) => {
@@ -46,7 +65,8 @@ export default function Form({ resource, id, onError }: Props) {
               <div key={f.key} className="gap-4 px-6 py-4 sm:grid sm:grid-cols-4">
                 <label htmlFor={f.key} className="pt-2 text-sm font-medium text-slate-500">
                   {f.label}
-                  {f.required && <span className="text-red-500"> *</span>}
+                  {/* A saved password may be left blank. */}
+                  {f.required && !(id && f.kind === 'password') && <span className="text-red-500"> *</span>}
                 </label>
                 <div className="sm:col-span-3">
                   <Input
@@ -56,6 +76,7 @@ export default function Form({ resource, id, onError }: Props) {
                     choicesUrl={`${endpoint(resource)}/options/${f.key}`}
                     onError={onError}
                   />
+                  {f.help && <p className="mt-1 text-sm text-slate-500">{f.help}</p>}
                   {errors[f.key] && <p role="alert" className="mt-1 text-sm text-red-600">{errors[f.key]}</p>}
                 </div>
               </div>

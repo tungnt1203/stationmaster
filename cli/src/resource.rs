@@ -119,6 +119,13 @@ fn generate(
             continue;
         } else if ty == "String" && column.long_text {
             format!("Field::textarea(\"{name}\")")
+        } else if ty == "Date" || ty == "NaiveDate" {
+            format!("Field::date(\"{name}\").sortable()")
+        } else if ty == "Json" {
+            format!("Field::json(\"{name}\")")
+        } else if ty == "String" && name == "email" {
+            searchable = true;
+            format!("Field::email(\"{name}\").searchable().sortable()")
         } else if ty == "String" {
             let extra = if searchable {
                 ""
@@ -225,6 +232,9 @@ mod tests {
             pub category_id: Option<i64>,
             pub reset_token: Option<String>,
             pub data: Option<Json>,
+            pub born_on: Option<Date>,
+            pub email: String,
+            pub photo: Option<Vec<u8>>,
         }
     "#;
 
@@ -241,10 +251,13 @@ mod tests {
             r#"Field::boolean("in_stock").filterable()"#,
             r#"Field::belongs_to("category_id", "categories", "name").filterable()"#,
             r#"Field::datetime("created_at").sortable()"#,
+            r#"Field::json("data")"#,
+            r#"Field::date("born_on").sortable()"#,
+            r#"Field::email("email").searchable().sortable()"#,
         ] {
             assert!(out.code.contains(expected), "{expected}\n{}", out.code);
         }
-        for absent in ["updated_at", "reset_token", "\"data\"", "\"id\""] {
+        for absent in ["updated_at", "reset_token", "\"photo\"", "\"id\""] {
             assert!(!out.code.contains(absent), "{absent}");
         }
         assert_eq!(out.notes.len(), 2);
