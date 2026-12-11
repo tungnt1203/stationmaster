@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useState } from 'react';
-import { type Choice, type CustomFilter, endpoint, type Field, request, type Resource } from './api';
+import { type CustomFilter, endpoint, type Field, type Resource } from './api';
 import { t } from './i18n';
+import RecordSelect from './RecordSelect';
 
 type Option = { value: string; label: string };
 
@@ -47,14 +48,22 @@ function Range({ field, values, onChange }: { field: Field } & Pick<Props, 'valu
 }
 
 function Filter({ resource, field, value, onChange, onError }: FilterProps) {
-  const [choices, setChoices] = useState<Option[]>([]);
-
-  useEffect(() => {
-    if (field.kind !== 'belongs_to') return;
-    request<Choice[]>(`${endpoint(resource)}/options/${field.key}`)
-      .then((all) => setChoices(all.map((c) => ({ value: String(c.id), label: c.label }))))
-      .catch(onError);
-  }, [resource.name, field.key]);
+  if (field.kind === 'belongs_to') {
+    return (
+      <div className="flex items-center gap-2 text-sm text-slate-500">
+        <span aria-hidden>{field.label}</span>
+        <RecordSelect
+          url={`${endpoint(resource)}/options/${field.key}`}
+          value={value}
+          onChange={onChange}
+          none={t('list.all')}
+          className="input w-auto"
+          label={field.label}
+          onError={onError}
+        />
+      </div>
+    );
+  }
 
   // What each filterable kind offers. The server side is `resource/filter.rs`.
   const options: Option[] =
@@ -63,9 +72,7 @@ function Filter({ resource, field, value, onChange, onError }: FilterProps) {
           { value: 'true', label: t('values.true_label') },
           { value: 'false', label: t('values.false_label') },
         ]
-      : field.kind === 'select'
-        ? field.options
-        : choices;
+      : field.options;
 
   return <Dropdown label={field.label} options={options} value={value} onChange={onChange} />;
 }

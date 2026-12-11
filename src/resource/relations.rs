@@ -10,8 +10,19 @@ use serde_json::{json, Map, Value};
 use super::{Field, Resource, Rows, Target};
 use crate::i18n::Messages;
 
-/// Most choices a `belongs_to` dropdown offers.
-const MAX_CHOICES: u64 = 500;
+/// Choices offered at once. With more records than this, the interface asks
+/// the user to type. `ui/src/choices.ts` knows the number too.
+const CHOICES: u64 = 50;
+/// Most choices that can be asked for by id.
+pub(crate) const MAX_NAMED: usize = 500;
+
+/// Which choices are asked for.
+pub(crate) enum Wanted {
+    /// The newest ones whose name holds this text; all of them if it's empty.
+    Matching(String),
+    /// These ones, to name what's already chosen.
+    These(Vec<i64>),
+}
 
 /// For each resource a record points to, by name, the rows the user may reach.
 pub(crate) type Targets<'a> = HashMap<&'a str, Rows>;
@@ -47,11 +58,21 @@ pub(crate) async fn choices(
     resources: &[Resource],
     target: &Target,
     reach: &Rows,
+    wanted: Wanted,
 ) -> Result<Vec<Value>, DbErr> {
     let Some(other) = find(resources, &target.resource) else {
         return Ok(Vec::new());
     };
-    let rows = other.repo.pick(db, None, MAX_CHOICES, reach).await?;
+    let rows = match wanted {
+        Wanted::Matching(text) => {
+            let column = &target.display;
+            other
+                .repo
+                .matching(db, column, &text, CHOICES, reach)
+                .await?
+        }
+        Wanted::These(ids) => other.repo.pick(db, Some(ids), CHOICES, reach).await?,
+    };
     Ok(rows
         .iter()
         .map(|row| json!({ "id": row["id"], "label": row[&target.display] }))
@@ -231,13 +252,7 @@ pub(crate) async fn missing_references(
             continue;
         }
         let wanted = ids.len();
-        if other
-            .repo
-            .pick(db, Some(ids), MAX_CHOICES, reach)
-            .await?
-            .len()
-            < wanted
-        {
+        if other.repo.pick(db, Some(ids), CHOICES, reach).await?.len() < wanted {
             let label = messages.field_label(owner, field);
             let message = messages.t("errors.missing_reference", &[("field", &label)]);
             errors.insert(field.key.clone(), message.into());

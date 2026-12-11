@@ -1,8 +1,10 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { type Choice, download, type Field, fileName, request, type Row, upload } from './api';
+import { download, type Field, fileName, type Row, upload } from './api';
+import { useChoices, useMatches, useNamed } from './choices';
 import Custom, { componentFor } from './Custom';
 import { locale, t } from './i18n';
 import Picture, { imageType } from './Picture';
+import RecordSelect from './RecordSelect';
 
 // The editor is bigger than the rest of the panel: fetch it only when needed.
 const RichEditor = lazy(() => import('./RichEditor'));
@@ -166,62 +168,61 @@ function FileInput({ field, value, onChange, uploadUrl, savedUrl, onBusy, onErro
 }
 
 function BelongsTo({ field, value, onChange, choicesUrl, onError }: InputProps) {
-  const [choices, setChoices] = useState<Choice[]>();
-
-  useEffect(() => {
-    request<Choice[]>(choicesUrl).then(setChoices).catch(onError);
-  }, [choicesUrl]);
-
-  const current = String(value ?? '');
   return (
-    <select
+    <RecordSelect
       id={field.key}
-      name={field.key}
+      url={choicesUrl}
+      value={String(value ?? '')}
+      onChange={onChange}
+      none={t('form.choose')}
       className="input"
-      disabled={!choices}
-      value={current}
-      onChange={(e) => onChange(e.target.value)}
-    >
-      <option value="">{t('form.choose')}</option>
-      {/* Keep the saved value selectable even if it isn't in the list. */}
-      {current && !choices?.some((c) => String(c.id) === current) && (
-        <option value={current}>#{current}</option>
-      )}
-      {choices?.map((c) => (
-        <option key={c.id} value={c.id}>{c.label}</option>
-      ))}
-    </select>
+      onError={onError}
+    />
   );
 }
 
-/** One checkbox per record that can be linked. */
+/** One checkbox per record that can be linked, with a search when there are many. */
 function ManyToMany({ field, value, onChange, choicesUrl, onError }: InputProps) {
-  const [choices, setChoices] = useState<Choice[]>();
-
-  useEffect(() => {
-    request<Choice[]>(choicesUrl).then(setChoices).catch(onError);
-  }, [choicesUrl]);
-
+  const { first, searchable } = useChoices(choicesUrl, onError);
+  const [text, setText] = useState('');
+  const matches = useMatches(choicesUrl, text, onError);
   const chosen = Array.isArray(value) ? (value as number[]) : [];
-  if (!choices) return <p className="py-2 text-sm text-slate-400">{t('app.loading')}</p>;
-  // Keep saved links that aren't in the list, so saving doesn't drop them.
-  const missing = chosen.filter((id) => !choices.some((c) => c.id === id));
-  const all = [...missing.map((id) => ({ id, label: `#${id}` })), ...choices];
-  if (all.length === 0) return <p className="py-2 text-sm text-slate-400">{t('list.empty')}</p>;
+  const name = useNamed(choicesUrl, first ? chosen.map(String) : [], [...(first ?? []), ...(matches ?? [])], onError);
+
+  if (!first) return <p className="py-2 text-sm text-slate-400">{t('app.loading')}</p>;
+  const offered = (searchable ? (matches ?? first) : first).map((c) => c.id);
+  // What's ticked stays in sight, so saving never drops it unseen.
+  const pinned = searchable ? chosen : chosen.filter((id) => !offered.includes(id));
+  const ids = [...pinned, ...offered.filter((id) => !pinned.includes(id))];
+  if (ids.length === 0 && !searchable) return <p className="py-2 text-sm text-slate-400">{t('list.empty')}</p>;
   return (
-    <fieldset id={field.key} className="max-h-48 space-y-1 overflow-y-auto rounded-md border border-slate-300 bg-white p-3 text-sm">
-      {all.map((c) => (
-        <label key={c.id} className="flex items-center gap-2">
-          <input
-            type="checkbox"
-            className="size-4 accent-indigo-600"
-            checked={chosen.includes(c.id)}
-            onChange={(e) => onChange(e.target.checked ? [...chosen, c.id] : chosen.filter((id) => id !== c.id))}
-          />
-          {c.label}
-        </label>
-      ))}
-    </fieldset>
+    <div className="space-y-2">
+      {searchable && (
+        <input
+          type="search"
+          className="input"
+          aria-label={`${field.label}: ${t('form.type_to_search')}`}
+          placeholder={t('form.type_to_search')}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()}
+        />
+      )}
+      <fieldset id={field.key} className="max-h-48 space-y-1 overflow-y-auto rounded-md border border-slate-300 bg-white p-3 text-sm">
+        {ids.map((id) => (
+          <label key={id} className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              className="size-4 accent-indigo-600"
+              checked={chosen.includes(id)}
+              onChange={(e) => onChange(e.target.checked ? [...chosen, id] : chosen.filter((other) => other !== id))}
+            />
+            {name(String(id))}
+          </label>
+        ))}
+        {matches?.length === 0 && <p className="text-slate-400">{t('form.no_matches')}</p>}
+      </fieldset>
+    </div>
   );
 }
 

@@ -5,7 +5,7 @@ use std::{marker::PhantomData, str::FromStr};
 
 use async_trait::async_trait;
 use sea_orm::{
-    sea_query::{Expr, ExprTrait, Func, LikeExpr},
+    sea_query::{Alias, Expr, ExprTrait, Func, LikeExpr},
     ActiveModelBehavior, ActiveModelTrait, ActiveValue, ColumnTrait, ColumnType, Condition,
     ConnectionTrait, DatabaseBackend, DatabaseConnection, DatabaseTransaction, DbErr, EntityTrait,
     IntoActiveModel, Iterable, Order, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Select,
@@ -71,6 +71,16 @@ pub(crate) trait Repo: Send + Sync {
         &self,
         db: &DatabaseConnection,
         ids: Option<Vec<i64>>,
+        limit: u64,
+        rows: &Rows,
+    ) -> Result<Vec<Value>, DbErr>;
+    /// The newest `limit` rows with `text` somewhere in `column`, or whose id
+    /// it is.
+    async fn matching(
+        &self,
+        db: &DatabaseConnection,
+        column: &str,
+        text: &str,
         limit: u64,
         rows: &Rows,
     ) -> Result<Vec<Value>, DbErr>;
@@ -140,6 +150,32 @@ where
 {
     let select = E::find().filter(column::<E>("id")?.eq(id));
     within(select, rows).one(db).await
+}
+
+/// `column` has `text` somewhere in it, whatever the case. SQLite only
+/// ignores case for unaccented letters.
+fn holds<C: ColumnTrait>(backend: DatabaseBackend, column: C, text: &str) -> Expr {
+    // `%` and `_` mean themselves, not "anything".
+    let escaped = text
+        .replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_");
+    let mut pattern = format!("%{escaped}%");
+    let mut value = Expr::col(column.as_column_ref());
+    // A number or the like is searched as it's written.
+    if !matches!(
+        column.def().get_column_type(),
+        ColumnType::Char(_) | ColumnType::String(_) | ColumnType::Text
+    ) {
+        value = value.cast_as(Alias::new("text"));
+    }
+    // Postgres's `LIKE` minds the case. SQLite's doesn't, and its `lower` would
+    // leave accented letters behind, so only Postgres is lowered.
+    if backend == DatabaseBackend::Postgres {
+        value = Func::lower(value).into();
+        pattern = pattern.to_lowercase();
+    }
+    value.like(LikeExpr::new(pattern).escape('\\'))
 }
 
 /// Convert submitted JSON into column values, for the submitted columns only.
@@ -276,16 +312,9 @@ where
             select = select.filter(scope.clone());
         }
         if let Some((text, columns)) = &query.search {
-            // `%` and `_` mean themselves, not "anything".
-            let escaped = text
-                .replace('\\', "\\\\")
-                .replace('%', "\\%")
-                .replace('_', "\\_");
-            let pattern = format!("%{escaped}%");
             let mut any = Condition::any();
             for name in columns {
-                let like = LikeExpr::new(pattern.as_str()).escape('\\');
-                any = any.add(column::<E>(name)?.like(like));
+                any = any.add(holds(db.get_database_backend(), column::<E>(name)?, text));
             }
             select = select.filter(any);
         }
@@ -328,6 +357,28 @@ where
             None => select.limit(limit),
         };
         select.all(db).await?.iter().map(to_json).collect()
+    }
+
+    async fn matching(
+        &self,
+        db: &DatabaseConnection,
+        name: &str,
+        text: &str,
+        limit: u64,
+        rows: &Rows,
+    ) -> Result<Vec<Value>, DbErr> {
+        let id = column::<E>("id")?;
+        let mut select = within(E::find(), rows);
+        if !text.is_empty() {
+            let backend = db.get_database_backend();
+            let mut any = Condition::any().add(holds(backend, column::<E>(name)?, text));
+            if let Ok(number) = text.trim_start_matches('#').parse::<i64>() {
+                any = any.add(id.eq(number));
+            }
+            select = select.filter(any);
+        }
+        let found = select.order_by(id, Order::Desc).limit(limit);
+        found.all(db).await?.iter().map(to_json).collect()
     }
 
     async fn count_where(

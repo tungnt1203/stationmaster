@@ -79,6 +79,10 @@ Field::password("password", |plain| {
 })
 ```
 
+A `belongs_to` or many-to-many field offers a plain list while there are fewer
+than 50 records to pick from, then lets the user type to search them by the
+column shown, or by id.
+
 The target must also be a registered resource. The panel refuses to delete a
 row that another resource still points to.
 
@@ -130,7 +134,8 @@ Field::many_to_many::<product_tags::Entity, product_tags::ActiveModel>(
 )
 ```
 
-The form shows a checkbox per record. A linked record can't be deleted; deleting
+The form shows a checkbox per record, with a search box once there are many. A
+linked record can't be deleted; deleting
 the one that declares the field removes its links.
 
 ## Files
