@@ -34,6 +34,8 @@ export default function Form({ resource, id, start, onError }: Props) {
     id ? undefined : { ...defaults(fields), ...Object.fromEntries(given.map((f) => [f.key, start!.get(f.key)])) },
   );
   const [errors, setErrors] = useState<Record<string, string>>({});
+  // Why a save was refused, when it isn't about one field.
+  const [refusal, setRefusal] = useState('');
   const [saving, setSaving] = useState(false);
   const [uploads, setUploads] = useState(0);
   // Files as they were loaded: sending one back unchanged isn't needed.
@@ -58,6 +60,7 @@ export default function Form({ resource, id, start, onError }: Props) {
     event.preventDefault();
     setSaving(true);
     setErrors({});
+    setRefusal('');
     const unchanged = (f: Field) => f.kind === 'file' && saved && values?.[f.key] === saved[f.key];
     const body = { ...values };
     for (const f of fields.filter(unchanged)) delete body[f.key];
@@ -67,8 +70,9 @@ export default function Form({ resource, id, start, onError }: Props) {
         location.hash = parent ?? `${base}/${row.id}`;
       })
       .catch((e) => {
-        if (e instanceof ApiError && e.status === 422) setErrors(e.fields);
-        else onError(e);
+        if (!(e instanceof ApiError && e.status === 422)) onError(e);
+        else if (Object.keys(e.fields).length > 0) setErrors(e.fields);
+        else setRefusal(e.message);
       })
       .finally(() => setSaving(false));
   };
@@ -118,6 +122,11 @@ export default function Form({ resource, id, start, onError }: Props) {
               </div>
             )}
           />
+          {refusal && (
+            <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+              {refusal}
+            </p>
+          )}
           <div className="card flex justify-end gap-2 px-6 py-3">
             <a href={back} className="btn">{t('actions.cancel')}</a>
             <button type="submit" className="btn-primary" disabled={saving || uploads > 0}>{t('actions.save')}</button>

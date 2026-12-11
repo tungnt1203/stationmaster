@@ -11,6 +11,7 @@ use sea_orm::DbErr;
 use serde_json::{json, Map, Value};
 
 use super::{locale::Lang, StationState};
+use crate::resource::Refused;
 use crate::Resource;
 
 /// Every way a request can fail. Handlers return it with `?`; [`translate`]
@@ -34,7 +35,7 @@ pub(super) enum Error {
     BadSelection,
     /// An export would hold more than this many rows.
     TooManyRows(u64),
-    /// A custom action returned this error.
+    /// A custom action or `before_save` returned this error.
     ActionFailed(String),
     /// Saving would put the record outside the rows the user may reach.
     OutsideRows,
@@ -43,6 +44,18 @@ pub(super) enum Error {
     /// The app's storage refused.
     Storage(String),
     Database(DbErr),
+}
+
+impl From<Refused> for Error {
+    fn from(refused: Refused) -> Self {
+        match refused {
+            Refused::ByApp(message) => Self::ActionFailed(message),
+            // A bug in the app: logged like any other the database finds.
+            Refused::UnknownColumn(column) => Self::Database(DbErr::Custom(format!(
+                "before_save set `{column}`, which isn't a column"
+            ))),
+        }
+    }
 }
 
 impl From<DbErr> for Error {

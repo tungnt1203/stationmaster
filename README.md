@@ -271,6 +271,38 @@ every row matching the current search, filters and scope, in the current order,
 up to 10,000. Foreign keys and choices are written by name, and passwords are
 left out.
 
+## Hooks
+
+Run your own code around saving. Both hooks know who is signed in.
+
+```rust
+use stationmaster::Resource;
+
+posts::resource()
+    // Before: fill in or change what gets written, or say why not.
+    .before_save(|mut post| async move {
+        let title = post.values.get("title").and_then(|t| t.as_str());
+        if let (true, Some(slug)) = (post.is_new(), title.map(slugify)) {
+            post.set("slug", slug);
+        }
+        post.set("updated_by", post.user_pid.clone());
+        Ok(post)
+    })
+    // After: the record is saved, so an error here is only logged.
+    .after_save(|post| async move {
+        clear_cache(&post.ctx, &post.record["slug"]).await
+    })
+```
+
+`values` holds the columns about to be written, already checked against the
+form; a `PATCH` holds only the ones sent. `before` is the record as stored, or
+`None` for a new one. `set` can write any column of the table, whether or not it
+is a field. Returning `Err("…")` saves nothing and shows the message on the form.
+
+Hooks run when the panel creates or edits a record, not for deletes or custom
+actions. For rules that must hold however a row is written, use SeaORM's
+`ActiveModelBehavior`.
+
 ## History
 
 See who changed what, and when:
