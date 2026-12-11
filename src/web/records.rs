@@ -9,7 +9,7 @@ use axum::{
 };
 use serde_json::{json, Map, Value};
 
-use super::{auth::Admin, error::Error, files, locale::Lang, StationState};
+use super::{auth::Admin, error::Error, files, history, locale::Lang, StationState};
 use crate::{
     resource::{relations, Link, Write},
     Action, Resource,
@@ -168,7 +168,10 @@ pub(super) async fn create(
     let links = take_links(resource, &mut input);
     let row = resource.repo.create(&state.ctx.db, input).await?;
     let row = save_links(&state, resource, row, links).await?;
-    Ok((StatusCode::CREATED, Json(row)))
+    if let Some(id) = row["id"].as_i64() {
+        history::record(&state, &admin, resource, id, "create", None).await;
+    }
+    Ok((StatusCode::CREATED, Json(resource.present(row))))
 }
 
 /// `PUT`: the body describes the whole record.
@@ -202,8 +205,12 @@ async fn update(
     let resource = admin.resource(state, name, Action::Update).await?;
     let mut input = checked(state, &admin.lang, resource, input, write).await?;
     let links = take_links(resource, &mut input);
-    // What the record held before, to clear out files it lets go of.
-    let before = resource.repo.find(&state.ctx.db, id).await?;
+    // What the record held before: to note what changed, and to clear out
+    // files it lets go of.
+    let mut before = resource.repo.find(&state.ctx.db, id).await?;
+    if let Some(before) = &mut before {
+        relations::load_links(&state.ctx.db, resource, std::slice::from_mut(before)).await?;
+    }
     // A patch with nothing to change just returns the record.
     let row = if input.is_empty() {
         resource.repo.find(&state.ctx.db, id).await?
@@ -211,10 +218,15 @@ async fn update(
         resource.repo.update(&state.ctx.db, id, input).await?
     };
     let row = row.ok_or(Error::NotFound)?;
+    let row = save_links(state, resource, row, links).await?;
     if let Some(before) = before {
         files::discard(state, resource, &before, Some(&row)).await;
+        let changes = resource.changes(&before, &row);
+        if !changes.is_empty() {
+            history::record(state, admin, resource, id, "update", Some(changes)).await;
+        }
     }
-    save_links(state, resource, row, links).await.map(Json)
+    Ok(Json(resource.present(row)))
 }
 
 /// Pull the many-to-many ids out of validated input: they aren't columns.
@@ -234,7 +246,7 @@ fn take_links<'a>(
         .collect()
 }
 
-/// Write the links of a just-saved row, and return the row as it's shown.
+/// Write the links of a just-saved row, and return it with them.
 async fn save_links(
     state: &StationState,
     resource: &Resource,
@@ -247,7 +259,7 @@ async fn save_links(
         }
     }
     relations::load_links(&state.ctx.db, resource, std::slice::from_mut(&mut row)).await?;
-    Ok(resource.present(row))
+    Ok(row)
 }
 
 pub(super) async fn remove(
@@ -276,6 +288,7 @@ pub(super) async fn remove(
     relations::unlink(&state.ctx.db, &state.station.resources, target, id).await?;
     if target.repo.delete(&state.ctx.db, id).await? {
         files::discard(&state, target, &before, None).await;
+        history::record(&state, &admin, target, id, "delete", None).await;
         Ok(StatusCode::NO_CONTENT)
     } else {
         Err(Error::NotFound)

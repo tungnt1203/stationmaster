@@ -46,6 +46,14 @@ form:
   uploading: Đang tải lên…
   remove_file: Gỡ file
   edit_record: "Sửa %{title}"
+history:
+  title: Lịch sử
+  empty: Chưa ghi nhận thay đổi nào.
+  create: đã tạo
+  update: đã sửa
+  delete: đã xoá
+  action: "đã chạy “%{action}”"
+  changed: đã đổi
 values:
   true_label: Có
   false_label: Không

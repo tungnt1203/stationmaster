@@ -1,5 +1,6 @@
 //! What the panel manages. Nothing in here knows about HTTP.
 
+mod changes;
 mod computed;
 mod custom_action;
 mod custom_filter;

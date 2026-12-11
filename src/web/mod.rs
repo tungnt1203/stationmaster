@@ -8,6 +8,7 @@ mod dashboard;
 mod error;
 mod export;
 mod files;
+mod history;
 mod locale;
 mod meta;
 mod records;
@@ -58,6 +59,7 @@ pub(crate) fn router(ctx: AppContext, station: Station) -> Router {
             post(files::upload).layer(DefaultBodyLimit::max(files::MAX_BYTES)),
         )
         .route("/resources/{name}/{id}/files/{field}", get(files::download))
+        .route("/resources/{name}/{id}/history", get(history::show))
         .route(
             "/resources/{name}/{id}/has_many/{child}/{key}",
             get(records::related),

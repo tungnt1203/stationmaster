@@ -46,6 +46,14 @@ form:
   uploading: Uploading…
   remove_file: Remove
   edit_record: "Edit: %{title}"
+history:
+  title: History
+  empty: No changes recorded yet.
+  create: created this
+  update: edited this
+  delete: deleted this
+  action: "ran “%{action}”"
+  changed: changed
 values:
   true_label: "Yes"
   false_label: "No"
