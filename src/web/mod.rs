@@ -12,6 +12,7 @@ mod history;
 mod locale;
 mod meta;
 mod records;
+mod search;
 
 use std::sync::Arc;
 
@@ -47,6 +48,7 @@ pub(crate) fn router(ctx: AppContext, station: Station) -> Router {
         .route("/meta", get(meta::meta))
         .route("/locale", get(meta::locale))
         .route("/dashboard", get(dashboard::show))
+        .route("/search", get(search::search))
         .route(
             "/resources/{name}",
             get(records::list).post(records::create),

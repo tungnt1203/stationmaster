@@ -49,6 +49,8 @@ pub struct Resource {
     pub(crate) scopes: Vec<list::Scope>,
     /// Filters the app wrote, besides the filterable fields.
     pub(crate) filters: Vec<CustomFilter>,
+    /// Whether the search over every resource looks here.
+    pub(crate) global_search: bool,
     /// Whether its list can be downloaded.
     pub(crate) exportable: bool,
     /// Set by [`Resource::default_sort`]: a column, and whether it descends.
@@ -101,6 +103,7 @@ impl Resource {
             actions: Vec::new(),
             scopes: Vec::new(),
             filters: Vec::new(),
+            global_search: true,
             exportable: false,
             sort: None,
             per_page: None,
@@ -143,6 +146,14 @@ impl Resource {
     #[must_use]
     pub fn icon(mut self, icon: &str) -> Self {
         self.icon = Some(icon.to_string());
+        self
+    }
+
+    /// Leave it out of the search over every resource. Its own list keeps its
+    /// search box.
+    #[must_use]
+    pub fn hide_from_global_search(mut self) -> Self {
+        self.global_search = false;
         self
     }
 

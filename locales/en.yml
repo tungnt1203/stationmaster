@@ -26,6 +26,10 @@ login:
   password: Password
   failed: Wrong email or password
   expired: Your session has expired
+search:
+  open: Search
+  placeholder: Search everything…
+  more: "More in %{resource}…"
 list:
   search: Search
   all: All

@@ -18,6 +18,7 @@ list is done.
 - Edit conflicts: a save never silently undoes another
 - Permissions per record
 - Trash: restore what was deleted
+- Search across resources
 - Scopes
 - Field types: text, number, boolean, select, date, email, password, JSON
 - Field options: help, placeholder, default, show or hide per page
@@ -49,5 +50,4 @@ list is done.
 In order. The reasons are in [docs/avo-comparison.md](docs/avo-comparison.md).
 
 1. Your own pages
-2. Search across resources
-3. More field types
+2. More field types
