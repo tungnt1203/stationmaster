@@ -36,6 +36,8 @@ list is done.
 - Hide or lock fields per user
 - Default sort and page size
 - UUID primary keys
+- Hooks around deleting, and actions that know who runs them
+- Lists that keep their search and filters in the address
 - Translations
 - Generators
 

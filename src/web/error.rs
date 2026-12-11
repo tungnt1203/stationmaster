@@ -35,7 +35,7 @@ pub(super) enum Error {
     BadSelection,
     /// An export would hold more than this many rows.
     TooManyRows(u64),
-    /// A custom action or `before_save` returned this error.
+    /// A custom action or a `before_` hook returned this error.
     ActionFailed(String),
     /// Saving would put the record outside the rows the user may reach.
     OutsideRows,

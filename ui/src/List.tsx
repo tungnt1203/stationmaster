@@ -4,6 +4,7 @@ import { download, endpoint, type List as Page, request, type Resource, type Row
 import Filters from './Filters';
 import { Value } from './fields';
 import { t } from './i18n';
+import { readList, writeList } from './listUrl';
 import Notice from './Notice';
 import Scopes from './Scopes';
 
@@ -16,10 +17,22 @@ type Props = {
 
 export default function List({ resource, onError, related }: Props) {
   const [data, setData] = useState<Page>();
-  const [search, setSearch] = useState('');
-  const [query, setQuery] = useState({ q: '', page: 1, sort: '', dir: 'asc', per_page: String(resource.per_page) });
-  const [filters, setFilters] = useState<Record<string, string>>({});
-  const [scope, setScope] = useState('');
+  // A list inside a record's page leaves the address to the record.
+  const [start] = useState(() => (related ? new URLSearchParams() : readList()));
+  const [search, setSearch] = useState(start.get('q') ?? '');
+  const [query, setQuery] = useState({
+    q: start.get('q') ?? '',
+    page: Number(start.get('page')) || 1,
+    sort: start.get('sort') ?? '',
+    dir: start.get('dir') ?? 'asc',
+    per_page: start.get('per_page') ?? String(resource.per_page),
+  });
+  const [filters, setFilters] = useState<Record<string, string>>(() =>
+    Object.fromEntries(
+      [...start].filter(([key]) => key.startsWith('f.')).map(([key, value]) => [key.slice(2), value]),
+    ),
+  );
+  const [scope, setScope] = useState(start.get('scope') ?? '');
   const [version, setVersion] = useState(0);
   const [selected, setSelected] = useState<Id[]>([]);
   const [notice, setNotice] = useState('');
@@ -66,6 +79,22 @@ export default function List({ resource, onError, related }: Props) {
     if (scope) all.set('scope', scope);
     return all;
   };
+
+  useEffect(() => {
+    if (related) return;
+    // Only what differs from how the list starts, to keep the address short.
+    const kept = new URLSearchParams();
+    if (query.q) kept.set('q', query.q);
+    if (query.sort) {
+      kept.set('sort', query.sort);
+      kept.set('dir', query.dir);
+    }
+    if (query.page > 1) kept.set('page', String(query.page));
+    if (query.per_page !== String(resource.per_page)) kept.set('per_page', query.per_page);
+    if (scope) kept.set('scope', scope);
+    for (const [key, value] of Object.entries(filters)) if (value) kept.set(`f.${key}`, value);
+    writeList(resource.name, kept);
+  }, [query, filters, scope]);
 
   useEffect(() => {
     // A slower, older response must not overwrite a newer one.

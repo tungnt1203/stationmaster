@@ -2,6 +2,7 @@ import { type FormEvent, useEffect, useState } from 'react';
 import { ApiError, endpoint, type Field, request, type Resource, type Row, titleOf } from './api';
 import { Input } from './fields';
 import { t } from './i18n';
+import { listPage } from './listUrl';
 import Sections from './Sections';
 
 type Props = {
@@ -29,7 +30,7 @@ export default function Form({ resource, id, start, onError }: Props) {
   const given = fields.filter((f) => f.kind === 'belongs_to' && start?.has(f.key));
   const from = start?.get('from');
   const parent = from && given.length > 0 ? `#/${from}/${start!.get(given[0].key)}` : undefined;
-  const back = id ? `${base}/${id}` : (parent ?? base);
+  const back = id ? `${base}/${id}` : (parent ?? listPage(resource.name));
   const [values, setValues] = useState<Record<string, unknown> | undefined>(
     id ? undefined : { ...defaults(fields), ...Object.fromEntries(given.map((f) => [f.key, start!.get(f.key)])) },
   );
@@ -101,7 +102,8 @@ export default function Form({ resource, id, start, onError }: Props) {
                       {/* A saved password may be left blank. */}
                       {f.required && !(id && f.kind === 'password') && <span className="text-red-500"> *</span>}
                     </label>
-                    <div className="sm:col-span-3">
+                    {/* The record it's being added to is settled. */}
+                    <fieldset className="min-w-0 sm:col-span-3" disabled={parent !== undefined && given.includes(f)}>
                       <Input
                         field={f}
                         value={values[f.key]}
@@ -116,7 +118,7 @@ export default function Form({ resource, id, start, onError }: Props) {
                       />
                       {f.help && <p className="mt-1 text-sm text-slate-500">{f.help}</p>}
                       {errors[f.key] && <p role="alert" className="mt-1 text-sm text-red-600">{errors[f.key]}</p>}
-                    </div>
+                    </fieldset>
                   </div>
                 ))}
               </div>

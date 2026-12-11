@@ -1,4 +1,4 @@
-//! The app's own code around saving a record.
+//! The app's own code around saving and deleting a record.
 
 use std::{future::Future, pin::Pin, sync::Arc};
 
@@ -44,7 +44,20 @@ pub struct Saved {
     pub record: Value,
 }
 
+/// A record being deleted, as [`Resource::before_delete`] and
+/// [`Resource::after_delete`] get it.
+#[non_exhaustive]
+pub struct Deletion {
+    pub ctx: AppContext,
+    /// Who is deleting it.
+    pub user_pid: String,
+    /// Every column as stored.
+    pub record: Value,
+}
+
 type Boxed<T> = Pin<Box<dyn Future<Output = T> + Send>>;
+
+pub(crate) type DeleteHook = Arc<dyn Fn(Deletion) -> Boxed<Result<(), String>> + Send + Sync>;
 
 pub(crate) type BeforeSave = Arc<dyn Fn(Saving) -> Boxed<Result<Saving, String>> + Send + Sync>;
 pub(crate) type AfterSave = Arc<dyn Fn(Saved) -> Boxed<Result<(), String>> + Send + Sync>;
@@ -92,6 +105,61 @@ impl Resource {
         self
     }
 
+    /// Run your code before a record is deleted through the panel. Return a
+    /// message to keep it.
+    ///
+    /// ```ignore
+    /// orders::resource().before_delete(|order| async move {
+    ///     if order.record["status"] == "paid" {
+    ///         return Err("A paid order can't be deleted".into());
+    ///     }
+    ///     Ok(())
+    /// })
+    /// ```
+    #[must_use]
+    pub fn before_delete<F, Fut>(mut self, hook: F) -> Self
+    where
+        F: Fn(Deletion) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<(), String>> + Send + 'static,
+    {
+        self.before_delete = Some(Arc::new(move |deletion| Box::pin(hook(deletion))));
+        self
+    }
+
+    /// Run your code once a record has been deleted through the panel. It's
+    /// gone by then, so an error is only logged.
+    #[must_use]
+    pub fn after_delete<F, Fut>(mut self, hook: F) -> Self
+    where
+        F: Fn(Deletion) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<(), String>> + Send + 'static,
+    {
+        self.after_delete = Some(Arc::new(move |deletion| Box::pin(hook(deletion))));
+        self
+    }
+
+    /// Whether the app lets `record` be deleted, and if not, why.
+    pub(crate) async fn deleting(
+        &self,
+        ctx: &AppContext,
+        user_pid: &str,
+        record: &Value,
+    ) -> Result<(), String> {
+        match &self.before_delete {
+            Some(hook) => hook(deletion(ctx, user_pid, record)).await,
+            None => Ok(()),
+        }
+    }
+
+    pub(crate) async fn deleted(&self, ctx: &AppContext, user_pid: &str, record: &Value) {
+        let Some(hook) = &self.after_delete else {
+            return;
+        };
+        if let Err(error) = hook(deletion(ctx, user_pid, record)).await {
+            tracing::error!(target: "loco_rs::stationmaster", resource = %self.name, %error, "after_delete failed");
+        }
+    }
+
     /// What to write, once the app's hook has had its say.
     pub(crate) async fn saving(
         &self,
@@ -136,6 +204,14 @@ impl Resource {
         if let Err(error) = hook(saved).await {
             tracing::error!(target: "loco_rs::stationmaster", resource = %self.name, %error, "after_save failed");
         }
+    }
+}
+
+fn deletion(ctx: &AppContext, user_pid: &str, record: &Value) -> Deletion {
+    Deletion {
+        ctx: ctx.clone(),
+        user_pid: user_pid.to_string(),
+        record: record.clone(),
     }
 }
 

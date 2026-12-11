@@ -5,6 +5,7 @@ import { Value } from './fields';
 import History from './History';
 import { t } from './i18n';
 import List from './List';
+import { listPage } from './listUrl';
 import Notice from './Notice';
 import Sections from './Sections';
 
@@ -29,7 +30,7 @@ export default function Show({ resource, resources, id, onError }: Props) {
     if (!window.confirm(t('list.confirm_delete', { id }))) return;
     request(endpoint(resource, id), 'DELETE')
       .then(() => {
-        location.hash = base;
+        location.hash = listPage(resource.name);
       })
       .catch(onError);
   };
@@ -39,7 +40,7 @@ export default function Show({ resource, resources, id, onError }: Props) {
       <div className="mb-4 flex flex-wrap items-center justify-between gap-4">
         <h1 className="text-2xl font-semibold">{titleOf(resource, id, row)}</h1>
         <div className="flex flex-wrap gap-2">
-          <a href={base} className="btn">{t('actions.back')}</a>
+          <a href={listPage(resource.name)} className="btn">{t('actions.back')}</a>
           {row && <Actions resource={resource} ids={[row.id]} onDone={done} onError={onError} />}
           {resource.can.delete && (
             <button type="button" className="btn-danger" onClick={remove}>{t('actions.delete')}</button>

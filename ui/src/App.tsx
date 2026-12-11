@@ -10,7 +10,8 @@ import Menu from './Menu';
 import Show from './Show';
 
 // Routes: #/ (the dashboard, if any), #/{resource}, #/{resource}/new, #/{resource}/{id}[/edit].
-// `new` may be followed by `?{key}={id}&from={resource}`, to start a related record.
+// `new` may be followed by `?{key}={id}&from={resource}`, to start a related record,
+// and a list by what it's showing (see `listUrl.ts`).
 const readHash = () => {
   const [path, query = ''] = location.hash.replace(/^#\/?/, '').split('?');
   return { parts: path.split('/'), query };
@@ -21,6 +22,8 @@ export default function App() {
   const [notice, setNotice] = useState('');
   const [meta, setMeta] = useState<Meta>();
   const [path, setPath] = useState(readHash);
+  // Counts navigations: a list rewrites its own address without one.
+  const [visit, setVisit] = useState(0);
   const [error, setError] = useState('');
   const [ready, setReady] = useState(false);
 
@@ -36,6 +39,7 @@ export default function App() {
   useEffect(() => {
     const onChange = () => {
       setPath(readHash());
+      setVisit((v) => v + 1);
       setError('');
     };
     window.addEventListener('hashchange', onChange);
@@ -78,7 +82,7 @@ export default function App() {
     if (onDashboard) return <Dashboard onError={onError} />;
     if (!resource) return <p>{t('app.no_resources')}</p>;
     // `key` gives each page fresh state when the URL changes.
-    const key = `${resource.name}/${second ?? ''}/${third ?? ''}?${path.query}`;
+    const key = `${resource.name}/${visit}`;
     const props = { key, resource, onError };
     if (second === 'new') return <Form {...props} start={new URLSearchParams(path.query)} />;
     if (second && third === 'edit') return <Form {...props} id={second} />;

@@ -357,6 +357,10 @@ pub(super) async fn remove(
             Error::InUseHidden
         });
     }
+    target
+        .deleting(&state.ctx, &admin.pid, &before)
+        .await
+        .map_err(Error::ActionFailed)?;
     // Together: if the database refuses the delete, the links stay.
     let transaction = state.ctx.db.begin().await?;
     relations::unlink(&transaction, &state.station.resources, target, id).await?;
@@ -365,6 +369,7 @@ pub(super) async fn remove(
     if deleted {
         files::discard(&state, target, &before, None).await;
         history::record(&state, &admin, target, id, "delete", None).await;
+        target.deleted(&state.ctx, &admin.pid, &before).await;
         Ok(StatusCode::NO_CONTENT)
     } else {
         Err(Error::NotFound)

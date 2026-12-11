@@ -134,7 +134,7 @@ To list those rows on the target's own page, add `has_many` to it:
 ```
 
 That list has a **New** button, which opens the form with this record already
-chosen, as long as the field is on the form.
+chosen and locked, as long as the field is on the form.
 
 ## Record titles
 
@@ -296,7 +296,8 @@ left out.
 
 ## Hooks
 
-Run your own code around saving. Both hooks know who is signed in.
+Run your own code around saving and deleting. Every hook knows who is signed
+in.
 
 ```rust
 use stationmaster::Resource;
@@ -322,7 +323,20 @@ form; a `PATCH` holds only the ones sent. `before` is the record as stored, or
 `None` for a new one. `set` can write any column of the table, whether or not it
 is a field. Returning `Err("…")` saves nothing and shows the message on the form.
 
-Hooks run when the panel creates or edits a record, not for deletes or custom
+Deleting has its own pair:
+
+```rust
+orders::resource()
+    .before_delete(|order| async move {
+        if order.record["status"] == "paid" {
+            return Err("A paid order can't be deleted".into());
+        }
+        Ok(())
+    })
+    .after_delete(|order| async move { clear_cache(&order.ctx, &order.record["id"]).await })
+```
+
+Hooks run when the panel creates, edits or deletes a record, not for custom
 actions. For rules that must hold however a row is written, use SeaORM's
 `ActiveModelBehavior`.
 
@@ -398,6 +412,9 @@ products::resource()
 
 The column needn't be a field. Users can still sort by any `sortable` column and
 switch between page sizes.
+
+What a list is showing (search, filters, scope, sorting, page) is kept in its
+address, so it survives a reload and can be sent to someone else.
 
 ## Menu
 
@@ -544,6 +561,20 @@ CustomAction::with_input("reject", "Reject", |ctx, ids, input| async move {
 })
 .field(Field::textarea("reason").required())
 ```
+
+To know who pressed the button, use `with_context`:
+
+```rust
+CustomAction::with_context("approve", "Approve", |action| async move {
+    approve(&action.ctx.db, &action.ids, &action.user_pid)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok("Approved".into())
+})
+```
+
+It also has `locale`, the request's `headers` (without its credentials) and
+what was typed, as `input`.
 
 `ids` is a list of [`Id`](#uuid-ids), which goes straight into a query:
 `Column::Id.is_in(ids)`. Where you need the plain value, use `id.as_i64()` or
