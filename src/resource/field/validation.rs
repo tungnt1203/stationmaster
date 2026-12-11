@@ -3,8 +3,8 @@
 use crate::Id;
 use serde_json::{Map, Value};
 
-use super::{rich_text, Field, Kind, Resource};
 use crate::i18n::Messages;
+use crate::resource::{rich_text, Field, Kind, Resource};
 
 /// Most records a many-to-many field can hold.
 const MAX_LINKS: usize = 500;
@@ -148,7 +148,7 @@ fn is_email(text: &str) -> bool {
 }
 
 /// A real calendar day written `YYYY-MM-DD`.
-pub(super) fn is_date(text: &str) -> bool {
+pub(in crate::resource) fn is_date(text: &str) -> bool {
     let parts: Vec<_> = text.split('-').collect();
     let [year, month, day] = parts[..] else {
         return false;

@@ -11,7 +11,7 @@ use std::{
 
 use ammonia::{Builder, UrlRelative};
 
-use super::{picture::Picture, Field, Kind};
+use crate::resource::{picture::Picture, Field, Kind};
 
 /// What the editor can make, and the common spellings of the same things.
 /// Anything else is dropped.

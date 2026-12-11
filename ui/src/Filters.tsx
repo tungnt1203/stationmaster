@@ -65,7 +65,7 @@ function Filter({ resource, field, value, onChange, onError }: FilterProps) {
     );
   }
 
-  // What each filterable kind offers. The server side is `resource/filter.rs`.
+  // What each filterable kind offers. The server side is `resource/list/filter.rs`.
   const options: Option[] =
     field.kind === 'boolean'
       ? [

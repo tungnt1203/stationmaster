@@ -18,6 +18,9 @@
 
 - `resource/` knows nothing about HTTP, `web/` only reads requests and shapes
   responses, database access goes through `repo.rs`.
+- Inside `resource/`, code sits with what it's about: `field/` (kinds,
+  validation, uploads, rich text), `list/` (filters, scopes, paging, export),
+  `relations/` (foreign keys, many-to-many) and `access/` (who may reach what).
 - Records are created, edited and deleted only through `write/`, which checks
   permissions, rows and fields, runs hooks and keeps the history. A new way of
   changing records calls it; it doesn't repeat those steps.

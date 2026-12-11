@@ -5,7 +5,7 @@ use std::{fmt, sync::Arc};
 
 use serde_json::{Map, Value};
 
-use super::{Field, Kind, Resource};
+use crate::resource::{Field, Kind, Resource};
 
 type Compute = dyn Fn(&Value) -> Value + Send + Sync;
 

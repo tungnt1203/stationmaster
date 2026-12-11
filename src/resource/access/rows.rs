@@ -5,7 +5,7 @@ use std::{future::Future, pin::Pin, sync::Arc};
 use loco_rs::app::AppContext;
 use sea_orm::Condition;
 
-use super::Resource;
+use crate::resource::Resource;
 
 /// The rows a user may see and change, as [`Resource::rows`] decides.
 #[derive(Clone, Debug)]

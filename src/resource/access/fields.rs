@@ -4,7 +4,7 @@ use std::{borrow::Cow, fmt, future::Future, pin::Pin, sync::Arc};
 
 use loco_rs::app::AppContext;
 
-use super::{Field, Resource};
+use crate::resource::{Field, Resource};
 
 type Check = dyn Fn(AppContext, String) -> Pin<Box<dyn Future<Output = bool> + Send>> + Send + Sync;
 
