@@ -5,7 +5,7 @@ use std::{fmt, sync::Arc};
 
 use serde_json::{Map, Value};
 
-use super::{Field, Kind, Resource};
+use super::{rich_text, Field, Kind, Resource};
 
 type Compute = dyn Fn(&Value) -> Value + Send + Sync;
 
@@ -49,7 +49,13 @@ impl Resource {
         for field in self.fields.iter().filter(|f| f.kind != Kind::Password) {
             let value = match &field.compute {
                 Some(Computer(compute)) => compute(&record),
-                None => record[&field.key].clone(),
+                None => match &record[&field.key] {
+                    // Not only the panel writes to the column.
+                    Value::String(html) if field.kind == Kind::RichText => {
+                        rich_text::clean(html).into()
+                    }
+                    stored => stored.clone(),
+                },
             };
             shown.insert(field.key.clone(), value);
         }

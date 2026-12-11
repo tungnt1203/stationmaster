@@ -54,6 +54,22 @@ history:
   delete: deleted this
   action: "ran “%{action}”"
   changed: changed
+editor:
+  bold: Bold
+  italic: Italic
+  strike: Strikethrough
+  link: Link
+  unlink: Unlink
+  heading1: Heading
+  quote: Quote
+  code: Code
+  bullets: Bullets
+  numbers: Numbers
+  outdent: Decrease indent
+  indent: Increase indent
+  undo: Undo
+  redo: Redo
+  urlPlaceholder: Enter a URL…
 values:
   true_label: "Yes"
   false_label: "No"

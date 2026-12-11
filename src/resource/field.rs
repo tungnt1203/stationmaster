@@ -20,6 +20,7 @@ pub enum Kind {
     Json,
     ManyToMany,
     File,
+    RichText,
 }
 
 #[derive(Clone, Debug, Serialize)]

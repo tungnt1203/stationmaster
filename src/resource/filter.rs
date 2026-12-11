@@ -47,7 +47,8 @@ fn how(kind: Kind) -> Option<How> {
         | Kind::Password
         | Kind::Json
         | Kind::ManyToMany
-        | Kind::File => None,
+        | Kind::File
+        | Kind::RichText => None,
     }
 }
 

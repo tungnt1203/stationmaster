@@ -2,7 +2,7 @@
 
 use serde_json::Value;
 
-use super::{Field, Kind, Resource};
+use super::{rich_text, Field, Kind, Resource};
 use crate::i18n::Messages;
 
 impl Resource {
@@ -77,6 +77,7 @@ fn words(field: &Field, value: &Value, label: &Value, messages: &Messages) -> St
         (Kind::File, Value::String(path)) => {
             path.rsplit('/').next().unwrap_or_default().to_string()
         }
+        (Kind::RichText, Value::String(html)) => rich_text::plain_text(html),
         _ => plain(value),
     }
 }

@@ -11,6 +11,7 @@ list is done.
 - Filters, including ranges of numbers, dates and times
 - Your own filters
 - History: who changed what, and when
+- Rich text editor
 - `belongs_to` and `has_many`
 - Computed fields
 - Your own validations
@@ -33,4 +34,4 @@ list is done.
 
 ## To do
 
-- A rich text editor
+- Pictures in rich text

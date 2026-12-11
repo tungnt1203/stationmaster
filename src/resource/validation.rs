@@ -2,7 +2,7 @@
 
 use serde_json::{Map, Value};
 
-use super::{Field, Kind, Resource};
+use super::{rich_text, Field, Kind, Resource};
 use crate::i18n::Messages;
 
 /// Most records a many-to-many field can hold.
@@ -235,13 +235,31 @@ impl Field {
         if self.kind == Kind::ManyToMany {
             return self.coerce_ids(value);
         }
+        // Formatted text is judged by what's left once it's cleaned: markup
+        // around nothing is blank.
+        let cleaned;
+        let value = match (self.kind, value) {
+            (Kind::RichText, Some(Value::String(html))) => {
+                let safe = rich_text::clean(html);
+                cleaned = Value::String(if rich_text::plain_text(&safe).is_empty() {
+                    String::new()
+                } else {
+                    safe
+                });
+                Some(&cleaned)
+            }
+            _ => value,
+        };
         let blank = is_blank(value);
         // An untouched checkbox sends nothing: that's "no".
         if blank && self.kind == Kind::Boolean && !nullable {
             return Ok(Value::Bool(false));
         }
         if blank {
-            let text = matches!(self.kind, Kind::Text | Kind::Textarea | Kind::Email);
+            let text = matches!(
+                self.kind,
+                Kind::Text | Kind::Textarea | Kind::Email | Kind::RichText
+            );
             return match (self.required, nullable) {
                 (false, true) => Ok(Value::Null),
                 (false, false) if text => Ok(Value::String(String::new())),
@@ -250,9 +268,12 @@ impl Field {
         }
         let value = value.expect("not blank");
         let converted = match self.kind {
-            Kind::Text | Kind::Textarea | Kind::Datetime | Kind::Password | Kind::File => {
-                value.is_string().then(|| value.clone())
-            }
+            Kind::Text
+            | Kind::Textarea
+            | Kind::Datetime
+            | Kind::Password
+            | Kind::File
+            | Kind::RichText => value.is_string().then(|| value.clone()),
             Kind::Email => value
                 .as_str()
                 .map(str::trim)
