@@ -8,7 +8,7 @@ use serde::Serialize;
 use serde_json::{json, Map, Value};
 
 use super::{Field, Resource, Rows, Target};
-use crate::i18n::Messages;
+use crate::{i18n::Messages, Id};
 
 /// Choices offered at once. With more records than this, the interface asks
 /// the user to type. `ui/src/choices.ts` knows the number too.
@@ -21,7 +21,7 @@ pub(crate) enum Wanted {
     /// The newest ones whose name holds this text; all of them if it's empty.
     Matching(String),
     /// These ones, to name what's already chosen.
-    These(Vec<i64>),
+    These(Vec<Id>),
 }
 
 /// For each resource a record points to, by name, the rows the user may reach.
@@ -85,7 +85,7 @@ pub(crate) async fn load_links(
     owner: &Resource,
     rows: &mut [Value],
 ) -> Result<(), DbErr> {
-    let ids: Vec<i64> = rows.iter().filter_map(|r| r["id"].as_i64()).collect();
+    let ids: Vec<Id> = rows.iter().filter_map(id_of).collect();
     if ids.is_empty() {
         return Ok(());
     }
@@ -95,24 +95,29 @@ pub(crate) async fn load_links(
         };
         let pairs = link.0.of(db, &ids).await?;
         for row in rows.iter_mut() {
-            let id = row["id"].as_i64();
-            let others: Vec<i64> = pairs
+            let id = id_of(row);
+            let others: Vec<Id> = pairs
                 .iter()
                 .filter(|p| Some(p.0) == id)
                 .map(|p| p.1)
                 .collect();
-            row[&field.key] = others.into();
+            row[&field.key] = json!(others);
         }
     }
     Ok(())
 }
 
+/// A row's own id.
+fn id_of(row: &Value) -> Option<Id> {
+    Id::from_json(&row["id"])
+}
+
 /// The ids a row holds in `field`: one for a foreign key, several for a
 /// many-to-many.
-fn ids_in(value: &Value) -> Vec<i64> {
+fn ids_in(value: &Value) -> Vec<Id> {
     match value {
-        Value::Array(items) => items.iter().filter_map(Value::as_i64).collect(),
-        other => other.as_i64().into_iter().collect(),
+        Value::Array(items) => items.iter().filter_map(Id::from_json).collect(),
+        other => Id::from_json(other).into_iter().collect(),
     }
 }
 
@@ -140,7 +145,7 @@ pub(crate) async fn add_labels(
         let Some(other) = find(resources, &target.resource) else {
             continue;
         };
-        let mut ids: Vec<i64> = rows.iter().flat_map(|r| ids_in(&r[&field.key])).collect();
+        let mut ids: Vec<Id> = rows.iter().flat_map(|r| ids_in(&r[&field.key])).collect();
         if ids.is_empty() {
             continue;
         }
@@ -149,18 +154,18 @@ pub(crate) async fn add_labels(
         let wanted = ids.len() as u64;
         let found = other.repo.pick(db, Some(ids), wanted, reach).await?;
         if field.link.is_some() && !unlimited {
-            let reached: HashSet<i64> = found.iter().filter_map(|o| o["id"].as_i64()).collect();
+            let reached: HashSet<Id> = found.iter().filter_map(id_of).collect();
             for row in rows.iter_mut() {
                 if let Some(links) = row[&field.key].as_array_mut() {
-                    links.retain(|id| id.as_i64().is_some_and(|id| reached.contains(&id)));
+                    links.retain(|id| Id::from_json(id).is_some_and(|id| reached.contains(&id)));
                 }
             }
         }
         if hidden {
             continue;
         }
-        let label = |id: i64| {
-            let hit = found.iter().find(|o| o["id"].as_i64() == Some(id))?;
+        let label = |id: Id| {
+            let hit = found.iter().find(|o| id_of(o) == Some(id))?;
             Some(hit[&target.display].clone())
         };
         for row in rows.iter_mut() {
@@ -173,7 +178,7 @@ pub(crate) async fn add_labels(
                     .collect();
                 Some(Value::Array(labels))
             } else {
-                value.as_i64().and_then(label)
+                Id::from_json(value).and_then(label)
             };
             if let Some(named) = named {
                 row["_labels"][&field.key] = named;
@@ -214,8 +219,8 @@ pub(crate) async fn keep_unseen(
             .pick(db, Some(held.clone()), wanted, reach)
             .await?;
         for id in held {
-            let unseen = !seen.iter().any(|row| row["id"].as_i64() == Some(id));
-            if unseen && !links.iter().any(|link| link.as_i64() == Some(id)) {
+            let unseen = !seen.iter().any(|row| id_of(row) == Some(id));
+            if unseen && !links.iter().any(|link| Id::from_json(link) == Some(id)) {
                 links.push(id.into());
             }
         }
@@ -252,7 +257,13 @@ pub(crate) async fn missing_references(
             continue;
         }
         let wanted = ids.len();
-        if other.repo.pick(db, Some(ids), CHOICES, reach).await?.len() < wanted {
+        // A number can't be looked up among UUIDs, nor the other way round.
+        let found = if ids.iter().all(|id| other.takes(*id)) {
+            other.repo.pick(db, Some(ids), CHOICES, reach).await?.len()
+        } else {
+            0
+        };
+        if found < wanted {
             let label = messages.field_label(owner, field);
             let message = messages.t("errors.missing_reference", &[("field", &label)]);
             errors.insert(field.key.clone(), message.into());
@@ -267,7 +278,7 @@ pub(crate) async fn used_by<'a>(
     db: &DatabaseConnection,
     resources: &'a [Resource],
     target: &Resource,
-    id: i64,
+    id: Id,
 ) -> Result<Option<(&'a Resource, u64)>, DbErr> {
     for other in resources {
         for field in &other.fields {
@@ -291,7 +302,7 @@ pub(crate) async fn unlink(
     db: &DatabaseTransaction,
     resources: &[Resource],
     owner: &Resource,
-    id: i64,
+    id: Id,
 ) -> Result<(), DbErr> {
     let table = owner.repo.table();
     let sharing = resources.iter().filter(|r| r.repo.table() == table);

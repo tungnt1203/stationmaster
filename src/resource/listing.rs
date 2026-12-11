@@ -44,9 +44,12 @@ impl Resource {
     /// The column the list is sorted by to begin with, and whether it
     /// descends.
     pub(crate) fn starting_sort(&self) -> (String, bool) {
-        self.sort
-            .clone()
-            .unwrap_or_else(|| ("id".to_string(), true))
+        self.sort.clone().unwrap_or_else(|| {
+            // Newest first. Random UUIDs don't say which that is.
+            let dated = self.repo.is_uuid("id") && self.repo.nullable("created_at").is_some();
+            let column = if dated { "created_at" } else { "id" };
+            (column.to_string(), true)
+        })
     }
 
     pub(crate) fn page_size(&self) -> u64 {

@@ -1,5 +1,6 @@
 //! CRUD on the rows of a resource.
 
+use crate::Id;
 use std::collections::HashMap;
 
 use axum::{
@@ -74,7 +75,7 @@ pub(super) async fn list(
 pub(super) async fn related(
     admin: Admin,
     State(state): State<StationState>,
-    Path((name, id, child, key)): Path<(String, i64, String, String)>,
+    Path((name, id, child, key)): Path<(String, String, String, String)>,
     Query(params): Query<HashMap<String, String>>,
 ) -> Result<Json<Value>, Error> {
     let parent = &*admin.resource(&state, &name, Action::Read).await?;
@@ -85,6 +86,7 @@ pub(super) async fn related(
     {
         return Err(Error::NotFound);
     }
+    let id = parent.id(&id).ok_or(Error::NotFound)?;
     let child = &*admin.resource(&state, &child, Action::Read).await?;
     // Listing by a field the user can't see would give its values away.
     if !child.fields.iter().any(|f| f.key == key) {
@@ -169,9 +171,10 @@ pub(super) async fn add_labels(
 pub(super) async fn show(
     admin: Admin,
     State(state): State<StationState>,
-    Path((name, id)): Path<(String, i64)>,
+    Path((name, id)): Path<(String, String)>,
 ) -> Result<Json<Value>, Error> {
     let resource = &*admin.resource(&state, &name, Action::Read).await?;
+    let id = resource.id(&id).ok_or(Error::NotFound)?;
     let reach = admin.rows(&state, resource).await;
     let mut row = resource
         .repo
@@ -201,7 +204,7 @@ pub(super) async fn create(
         .await?
         .ok_or(Error::OutsideRows)?;
     let mut row = save_links(&state, whole, row, links).await?;
-    if let Some(id) = row["id"].as_i64() {
+    if let Some(id) = Id::from_json(&row["id"]) {
         history::record(&state, &admin, resource, id, "create", None).await;
     }
     resource.saved(&state.ctx, &admin.pid, None, &row).await;
@@ -213,27 +216,27 @@ pub(super) async fn create(
 pub(super) async fn replace(
     admin: Admin,
     State(state): State<StationState>,
-    Path((name, id)): Path<(String, i64)>,
+    Path((name, id)): Path<(String, String)>,
     Json(input): Input,
 ) -> Result<Json<Value>, Error> {
-    update(&admin, &state, &name, id, &input, Write::Replace).await
+    update(&admin, &state, &name, &id, &input, Write::Replace).await
 }
 
 /// `PATCH`: only the fields in the body change.
 pub(super) async fn modify(
     admin: Admin,
     State(state): State<StationState>,
-    Path((name, id)): Path<(String, i64)>,
+    Path((name, id)): Path<(String, String)>,
     Json(input): Input,
 ) -> Result<Json<Value>, Error> {
-    update(&admin, &state, &name, id, &input, Write::Patch).await
+    update(&admin, &state, &name, &id, &input, Write::Patch).await
 }
 
 async fn update(
     admin: &Admin,
     state: &StationState,
     name: &str,
-    id: i64,
+    id: &str,
     input: &Map<String, Value>,
     write: Write,
 ) -> Result<Json<Value>, Error> {
@@ -241,6 +244,7 @@ async fn update(
     // History and clean-up cover every field: a hook may write one the user
     // can't.
     let whole = whole(state, resource)?;
+    let id = resource.id(id).ok_or(Error::NotFound)?;
     let reach = admin.rows(state, resource).await;
     // What the record held before: to note what changed, and to clear out
     // files it lets go of.
@@ -295,14 +299,14 @@ fn whole<'a>(state: &'a StationState, resource: &Resource) -> Result<&'a Resourc
 fn take_links<'a>(
     resource: &'a Resource,
     input: &mut Map<String, Value>,
-) -> Vec<(&'a Link, Vec<i64>)> {
+) -> Vec<(&'a Link, Vec<Id>)> {
     resource
         .fields
         .iter()
         .filter_map(|field| {
             let link = field.link.as_ref()?;
             let value = input.remove(&field.key)?;
-            let ids = value.as_array()?.iter().filter_map(Value::as_i64).collect();
+            let ids = value.as_array()?.iter().filter_map(Id::from_json).collect();
             Some((link, ids))
         })
         .collect()
@@ -313,9 +317,9 @@ async fn save_links(
     state: &StationState,
     resource: &Resource,
     mut row: Value,
-    links: Vec<(&Link, Vec<i64>)>,
+    links: Vec<(&Link, Vec<Id>)>,
 ) -> Result<Value, Error> {
-    if let Some(id) = row["id"].as_i64() {
+    if let Some(id) = Id::from_json(&row["id"]) {
         for (link, ids) in links {
             link.0.set(&state.ctx.db, id, &ids).await?;
         }
@@ -327,11 +331,12 @@ async fn save_links(
 pub(super) async fn remove(
     admin: Admin,
     State(state): State<StationState>,
-    Path((name, id)): Path<(String, i64)>,
+    Path((name, id)): Path<(String, String)>,
 ) -> Result<StatusCode, Error> {
     // Deleting takes every link and file along, seen or not.
     let target = admin.resource(&state, &name, Action::Delete).await?;
     let target = whole(&state, &target)?;
+    let id = target.id(&id).ok_or(Error::NotFound)?;
     let reach = admin.rows(&state, target).await;
     let before = target
         .repo
@@ -401,10 +406,11 @@ pub(super) async fn options(
         return Ok(Json(Vec::new()));
     };
     let all = &state.station.resources;
+    let other = relations::find(all, &target.resource).ok_or(Error::NotFound)?;
     let wanted = match asked.ids {
         Some(ids) => Wanted::These(
             ids.split(',')
-                .filter_map(|id| id.parse().ok())
+                .filter_map(|id| other.id(id))
                 .take(relations::MAX_NAMED)
                 .collect(),
         ),

@@ -14,7 +14,7 @@ use sea_orm::{
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::{Map, Value};
 
-use crate::Rows;
+use crate::{Id, Rows};
 
 pub(crate) struct Query {
     pub page: u64,
@@ -58,19 +58,22 @@ pub(crate) trait Repo: Send + Sync {
     fn table(&self) -> String;
     /// The smallest and largest value of an integer column, else `None`.
     fn integer_range(&self, column: &str) -> Option<(i128, i128)>;
+    /// Whether `column` holds UUIDs.
+    fn is_uuid(&self, column: &str) -> bool;
+    fn is_text(&self, column: &str) -> bool;
     async fn list(&self, db: &DatabaseConnection, query: Query)
         -> Result<(Vec<Value>, u64), DbErr>;
     async fn find(
         &self,
         db: &DatabaseConnection,
-        id: i64,
+        id: Id,
         rows: &Rows,
     ) -> Result<Option<Value>, DbErr>;
     /// Rows with these ids, or the newest `limit` rows when `ids` is `None`.
     async fn pick(
         &self,
         db: &DatabaseConnection,
-        ids: Option<Vec<i64>>,
+        ids: Option<Vec<Id>>,
         limit: u64,
         rows: &Rows,
     ) -> Result<Vec<Value>, DbErr>;
@@ -109,13 +112,13 @@ pub(crate) trait Repo: Send + Sync {
     async fn update(
         &self,
         db: &DatabaseConnection,
-        id: i64,
+        id: Id,
         input: Map<String, Value>,
         rows: &Rows,
     ) -> Result<Written, DbErr>;
     /// In a transaction, so what's removed along with the row comes back if
     /// the database refuses.
-    async fn delete(&self, db: &DatabaseTransaction, id: i64, rows: &Rows) -> Result<bool, DbErr>;
+    async fn delete(&self, db: &DatabaseTransaction, id: Id, rows: &Rows) -> Result<bool, DbErr>;
 }
 
 pub(crate) struct SeaRepo<E, A>(pub PhantomData<fn() -> (E, A)>);
@@ -141,7 +144,7 @@ fn within<E: EntityTrait>(select: Select<E>, rows: &Rows) -> Select<E> {
 }
 
 /// The row with this id, if it's among `rows`.
-async fn one<E, C>(db: &C, id: i64, rows: &Rows) -> Result<Option<E::Model>, DbErr>
+async fn one<E, C>(db: &C, id: Id, rows: &Rows) -> Result<Option<E::Model>, DbErr>
 where
     E: EntityTrait,
     E::Column: FromStr,
@@ -150,6 +153,24 @@ where
 {
     let select = E::find().filter(column::<E>("id")?.eq(id));
     within(select, rows).one(db).await
+}
+
+fn is_uuid_column<E: EntityTrait>(name: &str) -> bool
+where
+    E::Column: FromStr,
+{
+    E::Column::from_str(name).is_ok_and(|c| matches!(c.def().get_column_type(), ColumnType::Uuid))
+}
+
+/// The column that tells which rows are newest. Random UUIDs don't.
+fn age<E: EntityTrait>() -> Result<E::Column, DbErr>
+where
+    E::Column: FromStr,
+{
+    match E::Column::from_str("created_at") {
+        Ok(created) if is_uuid_column::<E>("id") => Ok(created),
+        _ => column::<E>("id"),
+    }
 }
 
 /// `column` has `text` somewhere in it, whatever the case. SQLite only
@@ -197,6 +218,7 @@ where
             ColumnType::DateTime | ColumnType::Timestamp => "1970-01-01T00:00:00",
             ColumnType::Date => "1970-01-01",
             ColumnType::Time => "00:00:00",
+            ColumnType::Uuid => "00000000-0000-0000-0000-000000000000",
             _ => continue,
         };
         input
@@ -287,6 +309,19 @@ where
         Some(range)
     }
 
+    fn is_uuid(&self, name: &str) -> bool {
+        is_uuid_column::<E>(name)
+    }
+
+    fn is_text(&self, name: &str) -> bool {
+        E::Column::from_str(name).is_ok_and(|c| {
+            matches!(
+                c.def().get_column_type(),
+                ColumnType::Char(_) | ColumnType::String(_) | ColumnType::Text
+            )
+        })
+    }
+
     async fn list(
         &self,
         db: &DatabaseConnection,
@@ -336,7 +371,7 @@ where
     async fn find(
         &self,
         db: &DatabaseConnection,
-        id: i64,
+        id: Id,
         rows: &Rows,
     ) -> Result<Option<Value>, DbErr> {
         let model = one::<E, _>(db, id, rows).await?;
@@ -346,12 +381,12 @@ where
     async fn pick(
         &self,
         db: &DatabaseConnection,
-        ids: Option<Vec<i64>>,
+        ids: Option<Vec<Id>>,
         limit: u64,
         rows: &Rows,
     ) -> Result<Vec<Value>, DbErr> {
         let id = column::<E>("id")?;
-        let mut select = within(E::find(), rows).order_by(id, Order::Desc);
+        let mut select = within(E::find(), rows).order_by(age::<E>()?, Order::Desc);
         select = match ids {
             Some(ids) => select.filter(id.is_in(ids)),
             None => select.limit(limit),
@@ -372,12 +407,13 @@ where
         if !text.is_empty() {
             let backend = db.get_database_backend();
             let mut any = Condition::any().add(holds(backend, column::<E>(name)?, text));
-            if let Ok(number) = text.trim_start_matches('#').parse::<i64>() {
-                any = any.add(id.eq(number));
+            let typed = text.trim_start_matches('#').parse::<Id>();
+            if let Some(typed) = typed.ok().filter(|t| t.is_uuid() == self.is_uuid("id")) {
+                any = any.add(id.eq(typed));
             }
             select = select.filter(any);
         }
-        let found = select.order_by(id, Order::Desc).limit(limit);
+        let found = select.order_by(age::<E>()?, Order::Desc).limit(limit);
         found.all(db).await?.iter().map(to_json).collect()
     }
 
@@ -418,7 +454,8 @@ where
         let transaction = db.begin().await?;
         let row = to_json(&active.insert(&transaction).await?)?;
         if !matches!(rows, Rows::All) {
-            let id = row["id"].as_i64().unwrap_or_default();
+            let id = Id::from_json(&row["id"])
+                .ok_or_else(|| DbErr::Custom("the new row has no id".into()))?;
             if one::<E, _>(&transaction, id, rows).await?.is_none() {
                 transaction.rollback().await?;
                 return Ok(None);
@@ -431,7 +468,7 @@ where
     async fn update(
         &self,
         db: &DatabaseConnection,
-        id: i64,
+        id: Id,
         input: Map<String, Value>,
         rows: &Rows,
     ) -> Result<Written, DbErr> {
@@ -452,7 +489,7 @@ where
         Ok(Written::Saved(row))
     }
 
-    async fn delete(&self, db: &DatabaseTransaction, id: i64, rows: &Rows) -> Result<bool, DbErr> {
+    async fn delete(&self, db: &DatabaseTransaction, id: Id, rows: &Rows) -> Result<bool, DbErr> {
         let Some(model) = one::<E, _>(db, id, rows).await? else {
             return Ok(false);
         };
@@ -469,13 +506,13 @@ pub(crate) trait Links: Send + Sync {
     /// Whether the join table has both columns.
     fn has_columns(&self) -> bool;
     /// The `(owner, other)` pairs of these owners.
-    async fn of(&self, db: &DatabaseConnection, owners: &[i64]) -> Result<Vec<(i64, i64)>, DbErr>;
+    async fn of(&self, db: &DatabaseConnection, owners: &[Id]) -> Result<Vec<(Id, Id)>, DbErr>;
     /// Make `owner` linked to exactly `others`.
-    async fn set(&self, db: &DatabaseConnection, owner: i64, others: &[i64]) -> Result<(), DbErr>;
+    async fn set(&self, db: &DatabaseConnection, owner: Id, others: &[Id]) -> Result<(), DbErr>;
     /// Remove every link `owner` holds.
-    async fn clear(&self, db: &DatabaseTransaction, owner: i64) -> Result<(), DbErr>;
+    async fn clear(&self, db: &DatabaseTransaction, owner: Id) -> Result<(), DbErr>;
     /// How many rows link to `other`.
-    async fn count_to(&self, db: &DatabaseConnection, other: i64) -> Result<u64, DbErr>;
+    async fn count_to(&self, db: &DatabaseConnection, other: Id) -> Result<u64, DbErr>;
 }
 
 pub(crate) struct SeaLinks<E, A> {
@@ -496,7 +533,7 @@ where
         E::Column::from_str(&self.owner).is_ok() && E::Column::from_str(&self.other).is_ok()
     }
 
-    async fn of(&self, db: &DatabaseConnection, owners: &[i64]) -> Result<Vec<(i64, i64)>, DbErr> {
+    async fn of(&self, db: &DatabaseConnection, owners: &[Id]) -> Result<Vec<(Id, Id)>, DbErr> {
         let rows = E::find()
             .filter(column::<E>(&self.owner)?.is_in(owners.iter().copied()))
             .order_by(column::<E>(&self.other)?, Order::Asc)
@@ -505,18 +542,19 @@ where
         let mut pairs = Vec::with_capacity(rows.len());
         for row in &rows {
             let row = to_json(row)?;
-            if let (Some(owner), Some(other)) =
-                (row[&self.owner].as_i64(), row[&self.other].as_i64())
-            {
+            if let (Some(owner), Some(other)) = (
+                Id::from_json(&row[&self.owner]),
+                Id::from_json(&row[&self.other]),
+            ) {
                 pairs.push((owner, other));
             }
         }
         Ok(pairs)
     }
 
-    async fn set(&self, db: &DatabaseConnection, owner: i64, others: &[i64]) -> Result<(), DbErr> {
-        let current: Vec<i64> = self.of(db, &[owner]).await?.iter().map(|p| p.1).collect();
-        let removed: Vec<i64> = current
+    async fn set(&self, db: &DatabaseConnection, owner: Id, others: &[Id]) -> Result<(), DbErr> {
+        let current: Vec<Id> = self.of(db, &[owner]).await?.iter().map(|p| p.1).collect();
+        let removed: Vec<Id> = current
             .iter()
             .copied()
             .filter(|id| !others.contains(id))
@@ -542,7 +580,7 @@ where
         transaction.commit().await
     }
 
-    async fn clear(&self, db: &DatabaseTransaction, owner: i64) -> Result<(), DbErr> {
+    async fn clear(&self, db: &DatabaseTransaction, owner: Id) -> Result<(), DbErr> {
         E::delete_many()
             .filter(column::<E>(&self.owner)?.eq(owner))
             .exec(db)
@@ -550,7 +588,7 @@ where
         Ok(())
     }
 
-    async fn count_to(&self, db: &DatabaseConnection, other: i64) -> Result<u64, DbErr> {
+    async fn count_to(&self, db: &DatabaseConnection, other: Id) -> Result<u64, DbErr> {
         E::find()
             .filter(column::<E>(&self.other)?.eq(other))
             .count(db)

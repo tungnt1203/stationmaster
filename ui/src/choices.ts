@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
-import { type Choice, request } from './api';
+import { type Choice, request, shortId } from './api';
 
 /** The most the server offers at once (`CHOICES` in `resource/relations.rs`). */
 const AT_ONCE = 50;
 
-export const nameOf = (choice: Choice) => String(choice.label ?? `#${choice.id}`);
+export const nameOf = (choice: Choice) => String(choice.label ?? `#${shortId(choice.id)}`);
 
 /**
  * The newest records a field can point to. `searchable` when there may be more
@@ -59,6 +59,6 @@ export function useNamed(url: string, ids: string[], known: Choice[], onError: (
 
   return (id: string) => {
     const found = [...named, ...known].find((c) => String(c.id) === id);
-    return found ? nameOf(found) : `#${id}`;
+    return found ? nameOf(found) : `#${shortId(id)}`;
   };
 }

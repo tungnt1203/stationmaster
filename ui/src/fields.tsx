@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { download, type Field, fileName, type Row, upload } from './api';
+import { download, type Field, fileName, type Row, upload, type Id, shortId } from './api';
 import { useChoices, useMatches, useNamed } from './choices';
 import Custom, { componentFor } from './Custom';
 import { locale, t } from './i18n';
@@ -74,9 +74,9 @@ export function Value({ field, row, recordUrl, large }: ValueProps) {
       const names = row._labels?.[field.key];
       return (
         <span className="flex flex-wrap gap-1">
-          {(value as number[]).map((id, i) => {
+          {(value as Id[]).map((id, i) => {
             const chip = 'rounded-full bg-slate-100 px-2 py-0.5 text-xs';
-            const name = Array.isArray(names) ? names[i] : `#${id}`;
+            const name = Array.isArray(names) ? names[i] : `#${shortId(id)}`;
             return field.target ? (
               <a key={id} href={`#/${field.target.resource}/${id}`} className={`${chip} text-indigo-600 hover:underline`}>
                 {name}
@@ -186,7 +186,7 @@ function ManyToMany({ field, value, onChange, choicesUrl, onError }: InputProps)
   const { first, searchable } = useChoices(choicesUrl, onError);
   const [text, setText] = useState('');
   const matches = useMatches(choicesUrl, text, onError);
-  const chosen = Array.isArray(value) ? (value as number[]) : [];
+  const chosen = Array.isArray(value) ? (value as Id[]) : [];
   const name = useNamed(choicesUrl, first ? chosen.map(String) : [], [...(first ?? []), ...(matches ?? [])], onError);
 
   if (!first) return <p className="py-2 text-sm text-slate-400">{t('app.loading')}</p>;

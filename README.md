@@ -36,7 +36,8 @@ stationmaster = { git = "https://github.com/tungnt1203/stationmaster" }
 
    The app needs Loco's `auth` and database features, and a `users` table with
    sign-in (Loco's SaaS starter has both).
-2. Describe a resource (any SeaORM entity with an integer `id`):
+2. Describe a resource (any SeaORM entity with an integer or [UUID](#uuid-ids)
+   `id`):
 
 ```rust
 Resource::new::<Entity, ActiveModel>("products", "Products")
@@ -60,6 +61,28 @@ async fn after_routes(router: axum::Router, ctx: &AppContext) -> Result<axum::Ro
 
 4. Open `/admin`. Sign-in uses the app's `POST /api/auth/login`. Without
    `authorize`, nobody is let in.
+
+## UUID ids
+
+A table with a UUID `id` works like any other, relations included. Nothing to
+configure. Two things to know:
+
+- Something has to make the id of a new record: a default in the database, or
+  your entity's `ActiveModelBehavior`:
+
+  ```rust
+  impl ActiveModelBehavior for ActiveModel {
+      fn new() -> Self {
+          Self {
+              id: Set(Uuid::new_v4()),
+              ..ActiveModelTrait::default()
+          }
+      }
+  }
+  ```
+
+- Random ids don't say which record is newest, so lists go by `created_at` if
+  the table has it.
 
 ## Fields
 
@@ -324,6 +347,10 @@ and new values), or an action run on it. A password is only noted as changed.
 Only what's done through the panel is recorded, and deleting a record keeps its
 rows in the table, though there's no page left to show them.
 
+Records with UUID ids need `subject_id` to be a string column. The command makes
+it one; a table made by an earlier version has a number there, so change its
+type first.
+
 ## Rich text
 
 ```rust
@@ -517,6 +544,10 @@ CustomAction::with_input("reject", "Reject", |ctx, ids, input| async move {
 })
 .field(Field::textarea("reason").required())
 ```
+
+`ids` is a list of [`Id`](#uuid-ids), which goes straight into a query:
+`Column::Id.is_in(ids)`. Where you need the plain value, use `id.as_i64()` or
+`id.as_uuid()`.
 
 The returned text is shown to the user, as success for `Ok` and as an error for
 `Err`. Running an action needs the `Update` permission; change that with

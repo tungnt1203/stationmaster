@@ -4,6 +4,7 @@
 //! To make another kind of field filterable, give it an arm in [`how`] and an
 //! input in the interface (`ui/src/Filters.tsx`).
 
+use crate::Id;
 use std::collections::HashMap;
 
 use sea_orm::Value;
@@ -37,7 +38,7 @@ fn how(kind: Kind) -> Option<How> {
             text.parse::<bool>().ok().map(Value::from)
         })),
         Kind::BelongsTo => Some(How::Equals(|_, text| {
-            text.parse::<i64>().ok().map(Value::from)
+            text.parse::<Id>().ok().map(Into::into)
         })),
         Kind::Number | Kind::Date | Kind::Datetime => Some(How::Range),
         Kind::Text
@@ -132,6 +133,13 @@ impl Resource {
 
     fn column_filter(&self, field: &Field, end: Option<&str>, text: &str) -> Option<repo::Filter> {
         match (how(field.kind)?, end) {
+            // The id has to be of the kind the column holds.
+            (How::Equals(_), None)
+                if field.kind == Kind::BelongsTo
+                    && text.parse::<Id>().ok()?.is_uuid() != self.repo.is_uuid(&field.key) =>
+            {
+                None
+            }
             (How::Equals(parse), None) => parse(field, text).map(repo::Filter::Equals),
             (How::Range, Some(end @ ("from" | "to"))) => {
                 let upper = end == "to";

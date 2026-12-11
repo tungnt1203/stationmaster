@@ -8,7 +8,7 @@ use serde_json::{json, Map, Value};
 
 use crate::{
     repo::{Filter, Query, Repo},
-    Rows,
+    Id, Rows,
 };
 
 /// Columns the history table must have, besides `id`.
@@ -33,7 +33,7 @@ pub(crate) type UserName = Box<
 /// One thing a user did to one record.
 pub(crate) struct Event<'a> {
     pub table: String,
-    pub id: i64,
+    pub id: Id,
     /// `create`, `update`, `delete` or `action:{key}`.
     pub action: &'a str,
     pub user_pid: &'a str,
@@ -48,7 +48,12 @@ pub(crate) async fn record(
 ) -> Result<(), DbErr> {
     let mut row = Map::new();
     row.insert("subject_table".into(), event.table.into());
-    row.insert("subject_id".into(), event.id.into());
+    let id = if repo.is_text("subject_id") {
+        event.id.to_string().into()
+    } else {
+        event.id.into()
+    };
+    row.insert("subject_id".into(), id);
     row.insert("action".into(), event.action.into());
     row.insert("user_pid".into(), event.user_pid.into());
     row.insert("changes".into(), json!(event.changes));
@@ -61,8 +66,13 @@ pub(crate) async fn of(
     repo: &dyn Repo,
     db: &DatabaseConnection,
     table: String,
-    id: i64,
+    id: Id,
 ) -> Result<Vec<Value>, DbErr> {
+    let id: sea_orm::Value = if repo.is_text("subject_id") {
+        id.to_string().into()
+    } else {
+        id.into()
+    };
     let query = Query {
         page: 1,
         per_page: SHOWN,
@@ -70,7 +80,7 @@ pub(crate) async fn of(
         sort: ("id".to_string(), true),
         filters: vec![
             ("subject_table".to_string(), Filter::Equals(table.into())),
-            ("subject_id".to_string(), Filter::Equals(id.into())),
+            ("subject_id".to_string(), Filter::Equals(id)),
         ],
         scope: None,
         // The caller has checked the user may see the record.

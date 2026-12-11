@@ -126,9 +126,10 @@ pub(super) async fn picture(
 pub(super) async fn download(
     admin: Admin,
     State(state): State<StationState>,
-    Path((name, id, field)): Path<(String, i64, String)>,
+    Path((name, id, field)): Path<(String, String, String)>,
 ) -> Result<impl IntoResponse, Error> {
     let resource = &*admin.resource(&state, &name, Action::Read).await?;
+    let id = resource.id(&id).ok_or(Error::NotFound)?;
     if !is_file_field(resource, &field) {
         return Err(Error::NotFound);
     }

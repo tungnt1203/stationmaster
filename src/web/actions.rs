@@ -1,5 +1,6 @@
 //! Running a resource's custom actions.
 
+use crate::Id;
 use axum::{
     extract::{Path, State},
     Json,
@@ -15,7 +16,7 @@ const MAX_RECORDS: usize = 500;
 
 #[derive(Deserialize)]
 pub(super) struct Chosen {
-    ids: Vec<i64>,
+    ids: Vec<Id>,
     /// What was typed into the action's form.
     #[serde(default)]
     input: Map<String, Value>,
@@ -38,7 +39,7 @@ pub(super) async fn run(
     }
     ids.sort_unstable();
     ids.dedup();
-    if ids.is_empty() || ids.len() > MAX_RECORDS {
+    if ids.is_empty() || ids.len() > MAX_RECORDS || !ids.iter().all(|id| resource.takes(*id)) {
         return Err(Error::BadSelection);
     }
     let reach = admin.rows(&state, resource).await;

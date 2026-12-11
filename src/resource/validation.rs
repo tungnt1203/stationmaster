@@ -1,5 +1,6 @@
 //! Checking submitted values and converting them to what the columns expect.
 
+use crate::Id;
 use serde_json::{Map, Value};
 
 use super::{rich_text, Field, Kind, Resource};
@@ -199,12 +200,7 @@ impl Field {
         };
         let mut ids = Vec::new();
         for item in items {
-            let id = match item {
-                Value::Number(n) => n.as_i64(),
-                Value::String(s) => s.parse().ok(),
-                _ => None,
-            };
-            let id = id.ok_or("errors.invalid")?;
+            let id = Id::from_json(item).ok_or("errors.invalid")?;
             if !ids.contains(&id) {
                 ids.push(id);
             }
@@ -214,7 +210,7 @@ impl Field {
         } else if ids.is_empty() && self.required {
             Err("errors.required")
         } else {
-            Ok(ids.into())
+            Ok(ids.into_iter().map(Value::from).collect())
         }
     }
 
@@ -295,11 +291,7 @@ impl Field {
                 }),
                 _ => None,
             },
-            Kind::BelongsTo => match value {
-                Value::Number(n) => n.as_i64().map(Value::from),
-                Value::String(s) => s.parse::<i64>().ok().map(Value::from),
-                _ => None,
-            },
+            Kind::BelongsTo => Id::from_json(value).map(Value::from),
             Kind::Boolean => value.is_boolean().then(|| value.clone()),
             Kind::Select => value
                 .as_str()

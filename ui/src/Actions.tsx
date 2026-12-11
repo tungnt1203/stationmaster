@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import ActionForm from './ActionForm';
-import { type CustomAction, endpoint, request, type Resource } from './api';
+import { type CustomAction, endpoint, request, type Resource, type Id } from './api';
 import { t } from './i18n';
 
 type Props = {
   resource: Resource;
   /** The records to run on. */
-  ids: number[];
+  ids: Id[];
   /** Called after a successful run, with the message to show. */
   onDone: (message: string) => void;
   onError: (e: unknown) => void;
