@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useState } from 'react';
-import { ApiError, endpoint, type Field, request, type Resource, type Row } from './api';
+import { ApiError, endpoint, type Field, request, type Resource, type Row, titleOf } from './api';
 import { Input } from './fields';
 import { t } from './i18n';
 
@@ -24,11 +24,14 @@ export default function Form({ resource, id, onError }: Props) {
   );
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  // The heading keeps the saved title while the user edits.
+  const [title, setTitle] = useState<string>();
 
   useEffect(() => {
     if (!id) return;
     request<Row>(endpoint(resource, id))
       .then((row) => {
+        if (row._title) setTitle(titleOf(resource, id, row));
         // JSON is edited as text.
         const json = fields.filter((f) => f.kind === 'json');
         setValues({ ...row, ...Object.fromEntries(json.map((f) => [f.key, jsonText(row[f.key])])) });
@@ -55,7 +58,9 @@ export default function Form({ resource, id, onError }: Props) {
     <>
       <h1 className="mb-4 text-2xl font-semibold">
         {id
-          ? t('form.edit_title', { resource: resource.label, id })
+          ? title
+            ? t('form.edit_record', { title })
+            : t('form.edit_title', { resource: resource.label, id })
           : t('form.new_title', { resource: resource.label })}
       </h1>
       {values && (

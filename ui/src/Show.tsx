@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import Actions from './Actions';
-import { endpoint, request, type Resource, type Row } from './api';
+import { endpoint, request, type Resource, type Row, titleOf } from './api';
 import { Value } from './fields';
 import { t } from './i18n';
 import List from './List';
@@ -35,7 +35,7 @@ export default function Show({ resource, resources, id, onError }: Props) {
   return (
     <>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-4">
-        <h1 className="text-2xl font-semibold">{resource.label} #{id}</h1>
+        <h1 className="text-2xl font-semibold">{titleOf(resource, id, row)}</h1>
         <div className="flex flex-wrap gap-2">
           <a href={base} className="btn">{t('actions.back')}</a>
           {row && <Actions resource={resource} ids={[row.id]} onDone={done} onError={onError} />}

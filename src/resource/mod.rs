@@ -22,7 +22,7 @@ pub use custom_action::CustomAction;
 pub use field::{Choice, Field, Kind, Target};
 pub use permission::Action;
 pub(crate) use relations::HasMany;
-pub(crate) use validation::Write;
+pub(crate) use validation::{validate_input, Write};
 
 const PER_PAGE: u64 = 20;
 /// Keeps the row offset within what the database can take.
@@ -34,6 +34,8 @@ const MAX_PAGE: u64 = 1_000_000_000;
 pub struct Resource {
     pub(crate) name: String,
     pub(crate) label: String,
+    /// The column that names a record.
+    pub(crate) title: Option<String>,
     pub(crate) fields: Vec<Field>,
     pub(crate) has_many: Vec<HasMany>,
     pub(crate) actions: Vec<CustomAction>,
@@ -64,6 +66,7 @@ impl Resource {
         Self {
             name: name.to_string(),
             label: label.to_string(),
+            title: None,
             fields: Vec::new(),
             has_many: Vec::new(),
             actions: Vec::new(),
@@ -71,6 +74,17 @@ impl Resource {
             rule: None,
             repo: Arc::new(SeaRepo::<E, A>(PhantomData)),
         }
+    }
+
+    /// Call each record by this column on its pages, instead of `#12`.
+    ///
+    /// ```ignore
+    /// .title("name")
+    /// ```
+    #[must_use]
+    pub fn title(mut self, column: &str) -> Self {
+        self.title = Some(column.to_string());
+        self
     }
 
     /// Add a field. It's required if its column is `NOT NULL`, unless it's

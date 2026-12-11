@@ -79,8 +79,9 @@ impl Station {
     /// doesn't have, a field is `filterable` but its kind can't be, a computed
     /// field is sortable or searchable, a password is sortable or searchable,
     /// a JSON field is searchable, a `belongs_to` field names a resource that
-    /// isn't registered, a `has_many` has no matching `belongs_to`, or two
-    /// actions or two scopes share a key.
+    /// isn't registered, a `has_many` has no matching `belongs_to`, two
+    /// actions or two scopes share a key, an action asks for a `belongs_to` or
+    /// computed field, or the title isn't a column that may be shown.
     pub fn mount(mut self, router: axum::Router, ctx: &AppContext) -> Result<axum::Router> {
         self.check_declarations()?;
         for locale in &self.locales {
@@ -120,6 +121,31 @@ impl Station {
                      the database doesn't have it",
                     resource.name, field.key
                 )));
+            }
+            for action in &resource.actions {
+                if let Some(field) = action
+                    .fields
+                    .iter()
+                    .find(|f| matches!(f.kind, Kind::BelongsTo | Kind::Computed))
+                {
+                    return Err(Error::Message(format!(
+                        "admin resource `{}`: action `{}` can't ask for field `{}`, \
+                         its kind has no input there",
+                        resource.name, action.key, field.key
+                    )));
+                }
+            }
+            if let Some(title) = &resource.title {
+                let secret = resource
+                    .fields
+                    .iter()
+                    .any(|f| &f.key == title && f.kind == Kind::Password);
+                if secret || resource.repo.nullable(title).is_none() {
+                    return Err(Error::Message(format!(
+                        "admin resource `{}`: `{title}` can't be the title",
+                        resource.name
+                    )));
+                }
             }
             // Searching or sorting a password would give away its hash.
             if let Some(field) = resource.fields.iter().find(|f| {

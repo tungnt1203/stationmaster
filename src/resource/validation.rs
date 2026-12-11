@@ -44,17 +44,8 @@ impl Resource {
                 continue;
             }
             let nullable = self.repo.nullable(&field.key).unwrap_or(false);
-            let value = field
-                .coerce(submitted.or(default), nullable)
-                .and_then(|value| fits(value, self.repo.integer_range(&field.key)))
-                .map_err(String::from)
-                .and_then(|value| {
-                    if !value.is_null() && value != "" {
-                        field.rules.check(&value)?;
-                    }
-                    field.hashed(value).map_err(String::from)
-                });
-            match value {
+            let range = self.repo.integer_range(&field.key);
+            match field.accept(submitted.or(default), nullable, range) {
                 Ok(value) => {
                     clean.insert(field.key.clone(), value);
                 }
@@ -85,6 +76,38 @@ fn fits(value: Value, range: Option<(i128, i128)>) -> Result<Value, &'static str
     match whole {
         Some(n) if (min..=max).contains(&n) => Ok(value),
         _ => Err("errors.invalid"),
+    }
+}
+
+/// Validate what was typed into an action's form. There's no column behind
+/// these fields, so only `required` decides whether one may be blank.
+pub(crate) fn validate_input(
+    resource: &Resource,
+    fields: &[Field],
+    input: &Map<String, Value>,
+    messages: &Messages,
+) -> Result<Map<String, Value>, Map<String, Value>> {
+    let mut clean = Map::new();
+    let mut errors = Map::new();
+    for field in fields {
+        let value = input.get(&field.key).or(field.default.as_ref());
+        // A checkbox is never blank: untouched means "no".
+        let nullable = !field.required && field.kind != Kind::Boolean;
+        match field.accept(value, nullable, None) {
+            Ok(value) => {
+                clean.insert(field.key.clone(), value);
+            }
+            Err(key) => {
+                let label = messages.field_label(resource, field);
+                let message = messages.t(&key, &[("field", &label)]);
+                errors.insert(field.key.clone(), message.into());
+            }
+        }
+    }
+    if errors.is_empty() {
+        Ok(clean)
+    } else {
+        Err(errors)
     }
 }
 
@@ -131,6 +154,23 @@ fn is_date(text: &str) -> bool {
 }
 
 impl Field {
+    /// Everything a submitted value goes through: conversion, the column's
+    /// limits, the app's own rules, then hashing. On failure, returns the
+    /// message or its key.
+    fn accept(
+        &self,
+        value: Option<&Value>,
+        nullable: bool,
+        range: Option<(i128, i128)>,
+    ) -> Result<Value, String> {
+        let value = self.coerce(value, nullable)?;
+        let value = fits(value, range)?;
+        if !value.is_null() && value != "" {
+            self.rules.check(&value)?;
+        }
+        Ok(self.hashed(value)?)
+    }
+
     /// Run a password through its hash function. Other values pass through.
     fn hashed(&self, value: Value) -> Result<Value, &'static str> {
         match (&self.hasher, &value) {
