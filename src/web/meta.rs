@@ -77,12 +77,18 @@ pub(super) async fn meta(admin: Admin, State(state): State<StationState>) -> Jso
             .iter()
             .map(|s| json!({ "key": s.key, "label": messages.scope_label(r, &s.key, &s.label) }))
             .collect();
+        let sections: Vec<_> = r
+            .sections
+            .iter()
+            .map(|s| json!({ "label": messages.section_label(r, &s.label), "tab": s.tab }))
+            .collect();
         resources.push(json!({
             "name": r.name,
             "label": messages.resource_label(r),
             "group": r.group.as_deref().map(|g| messages.group_label(g)),
             "icon": r.icon,
             "fields": fields,
+            "sections": sections,
             "has_many": has_many,
             "actions": actions,
             "scopes": scopes,

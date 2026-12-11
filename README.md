@@ -163,6 +163,21 @@ the old file, unless another record still holds it. It only deletes files it
 uploaded itself. A file stays in storage if its form is never saved, or if the
 record is changed outside the panel's create, edit and delete.
 
+## Panels and tabs
+
+Group a long record into headed panels, or tabs:
+
+```rust
+Resource::new::<Entity, ActiveModel>("products", "Products")
+    .field(Field::text("name"))
+    .panel("Pricing", [Field::number("price"), Field::number("cost")])
+    .tab("Description", [Field::textarea("description")])
+    .tab("Media", [Field::file("photo")])
+```
+
+Fields outside any group come first, then panels, then the tabs. Translate their
+names under `resources.products.sections.Pricing`.
+
 ## Menu
 
 Group resources under headings and give them an emoji:

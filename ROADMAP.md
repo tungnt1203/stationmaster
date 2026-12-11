@@ -16,6 +16,7 @@ list is done.
 - Field options: help, placeholder, default, show or hide per page
 - Custom actions, on one record or many, with a form if they need input
 - Record titles
+- Panels and tabs
 - Menu groups and icons
 - Dashboard with number and bar chart cards
 - Many-to-many
@@ -26,7 +27,6 @@ list is done.
 
 ## Before a release
 
-- Group a form's fields into sections or tabs
 - Your own field types
 - CSV export
 - Delete uploads whose form was never saved

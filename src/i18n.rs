@@ -77,6 +77,12 @@ impl Messages {
         self.get_or(&key, &field.label)
     }
 
+    /// `resources.{resource}.sections.{label}`, else the name written in code.
+    pub fn section_label(&self, resource: &Resource, label: &str) -> String {
+        let path = format!("resources.{}.sections.{label}", resource.name);
+        self.get_or(&path, label)
+    }
+
     /// `resources.{resource}.actions.{key}`, else the label written in code.
     pub fn action_label(&self, resource: &Resource, key: &str, label: &str) -> String {
         let path = format!("resources.{}.actions.{key}", resource.name);

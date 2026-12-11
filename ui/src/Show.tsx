@@ -5,6 +5,7 @@ import { Value } from './fields';
 import { t } from './i18n';
 import List from './List';
 import Notice from './Notice';
+import Sections from './Sections';
 
 type Props = { resource: Resource; resources: Resource[]; id: string; onError: (e: unknown) => void };
 
@@ -47,14 +48,20 @@ export default function Show({ resource, resources, id, onError }: Props) {
       </div>
       <Notice message={notice} />
       {row && (
-        <dl className="card divide-y divide-slate-100">
-          {resource.fields.filter((f) => f.on_show).map((f) => (
-            <div key={f.key} className="gap-4 px-6 py-4 text-sm sm:grid sm:grid-cols-4">
-              <dt className="font-medium text-slate-500">{f.label}</dt>
-              <dd className="sm:col-span-3"><Value field={f} row={row} recordUrl={endpoint(resource, id)} large /></dd>
-            </div>
-          ))}
-        </dl>
+        <Sections
+          resource={resource}
+          fields={resource.fields.filter((f) => f.on_show)}
+          render={(fields) => (
+            <dl className="divide-y divide-slate-100">
+              {fields.map((f) => (
+                <div key={f.key} className="gap-4 px-6 py-4 text-sm sm:grid sm:grid-cols-4">
+                  <dt className="font-medium text-slate-500">{f.label}</dt>
+                  <dd className="sm:col-span-3"><Value field={f} row={row} recordUrl={endpoint(resource, id)} large /></dd>
+                </div>
+              ))}
+            </dl>
+          )}
+        />
       )}
       {row &&
         resource.has_many.map(({ resource: name, key }) => {

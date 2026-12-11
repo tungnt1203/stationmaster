@@ -19,6 +19,8 @@ export type Field = {
   help: string | null;
   placeholder: string | null;
   default: unknown;
+  /** Index into the resource's sections. */
+  section: number | null;
 };
 
 export type HasMany = { resource: string; key: string };
@@ -30,6 +32,8 @@ export type Resource = {
   group: string | null;
   icon: string | null;
   fields: Field[];
+  /** Panels and tabs that group the fields. */
+  sections: { label: string; tab: boolean }[];
   has_many: HasMany[];
   scopes: { key: string; label: string }[];
   /** The custom actions this user may run. */
