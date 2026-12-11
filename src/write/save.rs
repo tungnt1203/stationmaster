@@ -68,6 +68,10 @@ impl Actor<'_> {
             .find(&self.ctx.db, id, &reach)
             .await?
             .ok_or(Failure::NotFound)?;
+        // What's in the trash is restored before it's changed.
+        if whole.trashed(&before) {
+            return Err(Failure::RecordNotAllowed);
+        }
         self.check_record(resource, Action::Update, &before).await?;
         relations::load_links(&self.ctx.db, whole, std::slice::from_mut(&mut before)).await?;
         let expected = whole.lock.as_deref().and_then(|column| {

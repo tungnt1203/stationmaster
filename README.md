@@ -340,6 +340,32 @@ Hooks run when the panel creates, edits or deletes a record, not for custom
 actions. For rules that must hold however a row is written, use SeaORM's
 `ActiveModelBehavior`.
 
+## Trash
+
+To make deleting undoable, name a nullable timestamp column:
+
+```rust
+products::resource().soft_delete("deleted_at")
+```
+
+Deleting then only sets the column. The list gets a **Trash** button, where
+records can be restored or deleted forever, one at a time or many at once.
+
+Records in the trash are left out of lists, search, exports, `has_many` lists
+and dropdowns, and can't be edited or acted on. Records that already point at
+one keep doing so.
+
+Only deleting forever removes files, and is refused while other records still
+use this one. Until then, a record in the trash still counts for `unique`.
+
+Restoring needs `Update`, deleting forever needs `Delete`. The delete hooks run
+both times; in `before_delete`, the column tells which it is.
+
+Over the API: `GET ...?trashed=1` lists the trash, `POST .../{id}/restore`
+restores, and `DELETE .../{id}?forever=1` deletes for good.
+
+Queries you write yourself, such as dashboard cards, still see everything.
+
 ## Edit conflicts
 
 Two people open the same record; both save. Without this, the second save

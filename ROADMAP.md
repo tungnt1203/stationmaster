@@ -17,6 +17,7 @@ list is done.
 - Validations: length, range, pattern, unique, and your own
 - Edit conflicts: a save never silently undoes another
 - Permissions per record
+- Trash: restore what was deleted
 - Scopes
 - Field types: text, number, boolean, select, date, email, password, JSON
 - Field options: help, placeholder, default, show or hide per page

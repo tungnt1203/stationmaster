@@ -80,6 +80,15 @@ pub(super) fn list_query(
     query.filters = resource
         .filters(params, &lang.messages)
         .map_err(Error::Invalid)?;
+    // The list, or its trash.
+    let trashed = params.get("trashed").is_some_and(|t| t == "1");
+    match resource.in_trash(trashed) {
+        Some(condition) => query
+            .filters
+            .push((String::new(), crate::repo::Filter::Matches(condition))),
+        None if trashed => return Err(Error::NotFound),
+        None => {}
+    }
     if let Some(key) = params.get("scope").filter(|s| !s.is_empty()) {
         // Like a bad filter: never show every row as if it were the scope.
         query.scope = Some(resource.condition_of(key).ok_or(Error::NotFound)?);
@@ -132,17 +141,23 @@ async fn allowed(
     let mut allowed = Vec::new();
     for record in records {
         let may = |action| resource.allows_record(&state.ctx, &admin.pid, action, record);
+        let trashed = resource.trashed(record);
         let mut runs = Vec::new();
         for action in &actions {
-            if may(action.requires).await {
+            if !trashed && may(action.requires).await {
                 runs.push(&action.key);
             }
         }
-        allowed.push(json!({
-            "update": update && may(Action::Update).await,
+        let edit = update && may(Action::Update).await;
+        let mut can = json!({
+            "update": edit && !trashed,
             "delete": delete && may(Action::Delete).await,
             "actions": runs,
-        }));
+        });
+        if trashed {
+            can["restore"] = edit.into();
+        }
+        allowed.push(can);
     }
     allowed
 }
@@ -247,12 +262,25 @@ async fn saved(
     Ok(Json(resource.present(row)))
 }
 
+/// `DELETE`: into the trash if the resource has one, unless `?forever=1`.
 pub(super) async fn remove(
     admin: Admin,
     State(state): State<StationState>,
     Path((name, id)): Path<(String, String)>,
+    Query(params): Query<HashMap<String, String>>,
 ) -> Result<StatusCode, Error> {
-    admin.actor(&state).delete(&name, &id).await?;
+    let forever = params.get("forever").is_some_and(|f| f == "1");
+    admin.actor(&state).delete(&name, &id, forever).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Out of the trash.
+pub(super) async fn restore(
+    admin: Admin,
+    State(state): State<StationState>,
+    Path((name, id)): Path<(String, String)>,
+) -> Result<StatusCode, Error> {
+    admin.actor(&state).restore(&name, &id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

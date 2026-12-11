@@ -7,6 +7,7 @@ import { t } from './i18n';
 import { readList, writeList } from './listUrl';
 import Notice from './Notice';
 import Scopes from './Scopes';
+import TrashButtons from './TrashButtons';
 
 type Props = {
   resource: Resource;
@@ -33,6 +34,7 @@ export default function List({ resource, onError, related }: Props) {
     ),
   );
   const [scope, setScope] = useState(start.get('scope') ?? '');
+  const [trashed, setTrashed] = useState(resource.trash && start.get('trashed') === '1');
   const [version, setVersion] = useState(0);
   const [selected, setSelected] = useState<Id[]>([]);
   const [notice, setNotice] = useState('');
@@ -45,12 +47,15 @@ export default function List({ resource, onError, related }: Props) {
   const base = `#/${resource.name}`;
   // A new related record needs the form to take the foreign key.
   const canAdd =
+    !trashed &&
     resource.can.create &&
     (!related || resource.fields.some((f) => f.key === related.key && f.on_form && !f.readonly));
   const newPage = related
     ? `${base}/new?${new URLSearchParams({ [related.key]: related.id, from: related.from })}`
     : `${base}/new`;
-  const selectable = resource.actions.length > 0;
+  // What can be done with what's in the trash.
+  const bin = { restore: resource.can.update, delete: resource.can.delete };
+  const selectable = trashed ? bin.restore || bin.delete : resource.actions.length > 0;
   const pageIds = data?.rows.map((r) => r.id) ?? [];
   const allSelected = pageIds.length > 0 && pageIds.every((id) => selected.includes(id));
 
@@ -77,6 +82,7 @@ export default function List({ resource, onError, related }: Props) {
       all.set(`f.${key}`, sent);
     }
     if (scope) all.set('scope', scope);
+    if (trashed) all.set('trashed', '1');
     return all;
   };
 
@@ -92,9 +98,10 @@ export default function List({ resource, onError, related }: Props) {
     if (query.page > 1) kept.set('page', String(query.page));
     if (query.per_page !== String(resource.per_page)) kept.set('per_page', query.per_page);
     if (scope) kept.set('scope', scope);
+    if (trashed) kept.set('trashed', '1');
     for (const [key, value] of Object.entries(filters)) if (value) kept.set(`f.${key}`, value);
     writeList(resource.name, kept);
-  }, [query, filters, scope]);
+  }, [query, filters, scope, trashed]);
 
   useEffect(() => {
     // A slower, older response must not overwrite a newer one.
@@ -114,7 +121,7 @@ export default function List({ resource, onError, related }: Props) {
     return () => {
       stale = true;
     };
-  }, [query, filters, scope, version]);
+  }, [query, filters, scope, trashed, version]);
 
   // Until a column is clicked, the list is in the resource's own order.
   const sorted = query.sort
@@ -134,6 +141,14 @@ export default function List({ resource, onError, related }: Props) {
     setQuery((c) => ({ ...c, page: 1 }));
   };
 
+  const showTrash = (shown: boolean) => {
+    setTrashed(shown);
+    setSelected([]);
+    setNotice('');
+    setData(undefined);
+    setQuery((c) => ({ ...c, page: 1 }));
+  };
+
   const toggle = (id: Id) =>
     setSelected((ids) => (ids.includes(id) ? ids.filter((i) => i !== id) : [...ids, id]));
 
@@ -144,7 +159,8 @@ export default function List({ resource, onError, related }: Props) {
   };
 
   const remove = (row: Row) => {
-    if (!window.confirm(t('list.confirm_delete', { id: row.id }))) return;
+    const question = resource.trash ? 'list.confirm_trash' : 'list.confirm_delete';
+    if (!window.confirm(t(question, { id: row.id }))) return;
     request(endpoint(resource, row.id), 'DELETE')
       .then(() => setVersion((v) => v + 1))
       .catch(onError);
@@ -163,6 +179,16 @@ export default function List({ resource, onError, related }: Props) {
           <h1 className="text-2xl font-semibold">{resource.label}</h1>
         )}
         <div className="flex gap-2">
+          {!related && resource.trash && (
+            <button
+              type="button"
+              className={trashed ? 'btn bg-slate-200' : 'btn'}
+              aria-pressed={trashed}
+              onClick={() => showTrash(!trashed)}
+            >
+              {t('list.trash')}
+            </button>
+          )}
           {!related && resource.exportable && (
             <button type="button" className="btn" onClick={exportCsv}>{t('actions.export')}</button>
           )}
@@ -178,7 +204,11 @@ export default function List({ resource, onError, related }: Props) {
         {selectable && (
           <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 p-3 text-sm">
             <span className="text-slate-500">{t('list.selected', { count: selected.length })}</span>
-            <Actions resource={resource} ids={selected} onDone={done} onError={onError} />
+            {trashed ? (
+              <TrashButtons resource={resource} ids={selected} can={bin} onDone={() => done('')} onError={onError} />
+            ) : (
+              <Actions resource={resource} ids={selected} onDone={done} onError={onError} />
+            )}
           </div>
         )}
         {(searchable || filterable.length > 0 || resource.filters.length > 0) && (
@@ -250,11 +280,25 @@ export default function List({ resource, onError, related }: Props) {
                   ))}
                   <td className="whitespace-nowrap px-4 py-3 text-right text-slate-500">
                     <a href={`${base}/${row.id}`} className="px-2 hover:text-indigo-600">{t('actions.view')}</a>
-                    {(row._can ?? resource.can).update && (
-                      <a href={`${base}/${row.id}/edit`} className="px-2 hover:text-indigo-600">{t('actions.edit')}</a>
-                    )}
-                    {(row._can ?? resource.can).delete && (
-                      <button type="button" className="cursor-pointer px-2 hover:text-red-600" onClick={() => remove(row)}>{t('actions.delete')}</button>
+                    {row._trashed ? (
+                      <span className="ml-2 inline-flex gap-2">
+                        <TrashButtons
+                          resource={resource}
+                          ids={[row.id]}
+                          can={row._can ?? bin}
+                          onDone={() => done('')}
+                          onError={onError}
+                        />
+                      </span>
+                    ) : (
+                      <>
+                        {(row._can ?? resource.can).update && (
+                          <a href={`${base}/${row.id}/edit`} className="px-2 hover:text-indigo-600">{t('actions.edit')}</a>
+                        )}
+                        {(row._can ?? resource.can).delete && (
+                          <button type="button" className="cursor-pointer px-2 hover:text-red-600" onClick={() => remove(row)}>{t('actions.delete')}</button>
+                        )}
+                      </>
                     )}
                   </td>
                 </tr>

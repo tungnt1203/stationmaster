@@ -4,7 +4,7 @@ import { locale, t } from './i18n';
 
 type Entry = {
   id: number;
-  action: 'create' | 'update' | 'delete' | 'action';
+  action: 'create' | 'update' | 'delete' | 'restore' | 'force_delete' | 'action';
   /** The action's name, for `action`. */
   label: string | null;
   user: string;

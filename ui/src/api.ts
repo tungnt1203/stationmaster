@@ -51,6 +51,8 @@ export type Resource = {
   page_sizes: number[];
   /** Whether records show who changed them. */
   history: boolean;
+  /** Whether deleting moves records to a trash. */
+  trash: boolean;
   /** The custom actions this user may run. */
   actions: CustomAction[];
   /** What the signed-in user may do besides reading. */
@@ -70,7 +72,9 @@ export type Row = {
   /** Which version this is, if its resource notices edit conflicts. */
   _version?: unknown;
   /** What the user may do with this record, if that differs between records. */
-  _can?: { update: boolean; delete: boolean; actions: string[] };
+  _can?: { update: boolean; delete: boolean; restore?: boolean; actions: string[] };
+  /** Set on a record that's in the trash. */
+  _trashed?: boolean;
 } & Record<string, unknown>;
 export type Choice = { id: Id; label: string };
 export type List = { rows: Row[]; total: number; page: number; total_pages: number };

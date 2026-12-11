@@ -47,24 +47,28 @@ impl Resource {
     /// What the version column gets on a save. `before` is the record being
     /// changed.
     pub(crate) fn next_version(&self, column: &str, before: Option<&Value>) -> Value {
-        match self.repo.time_zoned(column) {
-            Some(true) => ChronoUtc::now().to_rfc3339().into(),
-            Some(false) => ChronoUtc::now()
-                .naive_utc()
-                .format("%Y-%m-%dT%H:%M:%S%.6f")
-                .to_string()
-                .into(),
-            None => {
-                let was = before.and_then(|row| row[column].as_i64());
-                let next = was.map_or(0, |n| i128::from(n) + 1);
-                let largest = self.repo.integer_range(column).map_or(0, |(_, max)| max);
-                // Back to the start rather than past what the column holds.
-                i64::try_from(next)
-                    .ok()
-                    .filter(|_| next <= largest)
-                    .unwrap_or(0)
-                    .into()
-            }
+        if self.repo.time_zoned(column).is_some() {
+            return self.now(column);
+        }
+        let was = before.and_then(|row| row[column].as_i64());
+        let next = was.map_or(0, |n| i128::from(n) + 1);
+        let largest = self.repo.integer_range(column).map_or(0, |(_, max)| max);
+        // Back to the start rather than past what the column holds.
+        i64::try_from(next)
+            .ok()
+            .filter(|_| next <= largest)
+            .unwrap_or(0)
+            .into()
+    }
+
+    /// The time now, written the way timestamp `column` takes it.
+    pub(crate) fn now(&self, column: &str) -> Value {
+        let now = ChronoUtc::now();
+        if self.repo.time_zoned(column) == Some(false) {
+            let naive = now.naive_utc().format("%Y-%m-%dT%H:%M:%S%.6f");
+            naive.to_string().into()
+        } else {
+            now.to_rfc3339().into()
         }
     }
 }

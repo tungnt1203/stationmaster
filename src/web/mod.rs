@@ -60,6 +60,7 @@ pub(crate) fn router(ctx: AppContext, station: Station) -> Router {
         )
         .route("/resources/{name}/{id}/files/{field}", get(files::download))
         .route("/resources/{name}/{id}/history", get(history::show))
+        .route("/resources/{name}/{id}/restore", post(records::restore))
         .route(
             "/resources/{name}/{id}/has_many/{child}/{key}",
             get(records::related),

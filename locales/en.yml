@@ -13,6 +13,8 @@ actions:
   previous: Previous
   next: Next
   export: Export CSV
+  restore: Restore
+  delete_forever: Delete forever
 app:
   resources: Resources
   dashboard: Dashboard
@@ -42,6 +44,12 @@ list:
   page: "Page %{page}/%{total}"
   actions: Actions
   confirm_delete: "Delete item #%{id}?"
+  confirm_trash: "Move item #%{id} to the trash?"
+  confirm_forever: "Delete item #%{id} forever? This can't be undone."
+  confirm_restore_selected: "Restore %{count} items?"
+  confirm_forever_selected: "Delete %{count} items forever? This can't be undone."
+  trash: Trash
+  in_trash: This record is in the trash.
 form:
   new_title: "New: %{resource}"
   edit_title: "Edit: %{resource} #%{id}"
@@ -63,6 +71,8 @@ history:
   create: created this
   update: edited this
   delete: deleted this
+  restore: restored this
+  force_delete: deleted this forever
   action: "ran “%{action}”"
   changed: changed
 editor:

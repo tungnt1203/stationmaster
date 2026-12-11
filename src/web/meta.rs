@@ -118,6 +118,7 @@ pub(super) async fn meta(admin: Admin, State(state): State<StationState>) -> Jso
             "per_page": r.page_size(),
             "page_sizes": r.page_sizes(),
             "history": state.station.history.is_some(),
+            "trash": r.trash.is_some(),
             "can": {
                 "create": admin.may(&state, r, Action::Create).await,
                 "update": admin.may(&state, r, Action::Update).await,
