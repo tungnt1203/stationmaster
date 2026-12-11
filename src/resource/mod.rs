@@ -33,11 +33,11 @@ use crate::{
     Id,
 };
 
-pub use custom_action::CustomAction;
+pub use custom_action::{ActionContext, CustomAction};
 pub use custom_filter::CustomFilter;
 pub use field::{Choice, Field, Kind, Target};
 pub(crate) use hooks::Refused;
-pub use hooks::{Saved, Saving};
+pub use hooks::{Deletion, Saved, Saving};
 pub(crate) use listing::MAX_PER_PAGE;
 pub(crate) use many::Link;
 pub use permission::Action;
@@ -78,6 +78,8 @@ pub struct Resource {
     row_rule: Option<rows::RowRule>,
     before_save: Option<hooks::BeforeSave>,
     after_save: Option<hooks::AfterSave>,
+    before_delete: Option<hooks::DeleteHook>,
+    after_delete: Option<hooks::DeleteHook>,
     pub(crate) repo: Arc<dyn Repo>,
 }
 
@@ -118,6 +120,8 @@ impl Resource {
             row_rule: None,
             before_save: None,
             after_save: None,
+            before_delete: None,
+            after_delete: None,
             repo: Arc::new(SeaRepo::<E, A>(PhantomData)),
         }
     }

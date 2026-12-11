@@ -1,6 +1,6 @@
 //! Buttons that run your own code on chosen records.
 
-use std::{future::Future, pin::Pin, sync::Arc};
+use std::{collections::HashMap, future::Future, pin::Pin, sync::Arc};
 
 use loco_rs::app::AppContext;
 use serde_json::{Map, Value};
@@ -9,9 +9,24 @@ use super::{Action, Field, Resource};
 use crate::Id;
 
 type Outcome = Result<String, String>;
-type Handler = dyn Fn(AppContext, Vec<Id>, Map<String, Value>) -> Pin<Box<dyn Future<Output = Outcome> + Send>>
-    + Send
-    + Sync;
+type Handler = dyn Fn(ActionContext) -> Pin<Box<dyn Future<Output = Outcome> + Send>> + Send + Sync;
+
+/// Everything about one run of an action, as [`CustomAction::with_context`]
+/// gets it.
+#[non_exhaustive]
+pub struct ActionContext {
+    pub ctx: AppContext,
+    /// Who pressed the button.
+    pub user_pid: String,
+    /// The language they see the panel in, such as `en`.
+    pub locale: String,
+    /// The request's headers, names in lower case, without its credentials.
+    pub headers: HashMap<String, String>,
+    /// The chosen records, which all exist.
+    pub ids: Vec<Id>,
+    /// What was typed into the action's form, by field key.
+    pub input: Map<String, Value>,
+}
 
 /// Something to do with one or more records, beyond editing them.
 ///
@@ -62,13 +77,32 @@ impl CustomAction {
         F: Fn(AppContext, Vec<Id>, Map<String, Value>) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result<String, String>> + Send + 'static,
     {
+        Self::with_context(key, label, move |a| run(a.ctx, a.ids, a.input))
+    }
+
+    /// Like [`CustomAction::new`], but `run` also learns who is running it,
+    /// among the rest of [`ActionContext`].
+    ///
+    /// ```ignore
+    /// CustomAction::with_context("approve", "Approve", |action| async move {
+    ///     approve(&action.ctx.db, &action.ids, &action.user_pid)
+    ///         .await
+    ///         .map_err(|e| e.to_string())?;
+    ///     Ok("Approved".into())
+    /// })
+    /// ```
+    pub fn with_context<F, Fut>(key: &str, label: &str, run: F) -> Self
+    where
+        F: Fn(ActionContext) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<String, String>> + Send + 'static,
+    {
         Self {
             key: key.to_string(),
             label: label.to_string(),
             confirm: false,
             requires: Action::Update,
             fields: Vec::new(),
-            handler: Arc::new(move |ctx, ids, input| Box::pin(run(ctx, ids, input))),
+            handler: Arc::new(move |action| Box::pin(run(action))),
         }
     }
 
@@ -95,13 +129,8 @@ impl CustomAction {
         self
     }
 
-    pub(crate) async fn run(
-        &self,
-        ctx: AppContext,
-        ids: Vec<Id>,
-        input: Map<String, Value>,
-    ) -> Outcome {
-        (self.handler)(ctx, ids, input).await
+    pub(crate) async fn run(&self, action: ActionContext) -> Outcome {
+        (self.handler)(action).await
     }
 }
 

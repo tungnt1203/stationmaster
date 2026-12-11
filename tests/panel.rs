@@ -3299,3 +3299,71 @@ async fn a_list_cannot_be_declared_wrong() {
         assert!(error.to_string().contains(complaint), "{error}");
     }
 }
+
+#[tokio::test]
+async fn hooks_run_around_deleting() {
+    let ctx = context().await;
+    let gone = Arc::new(Mutex::new(Vec::new()));
+    let log = gone.clone();
+    let products = products_resource()
+        .before_delete(|product| async move {
+            if product.record["name"] == "Keep me" {
+                return Err(format!("{} may not delete it", product.user_pid));
+            }
+            Ok(())
+        })
+        .after_delete(move |product| {
+            let log = log.clone();
+            async move {
+                log.lock().unwrap().push(product.record["name"].clone());
+                Err("the mail server is down".into())
+            }
+        });
+    let router = Station::new("Test")
+        .resource(products)
+        .resource(categories_resource())
+        .authorize(|_, _| async { true })
+        .mount(Router::new(), &ctx)
+        .unwrap();
+    let app = App { router };
+
+    let (_, kept) = app.post(PRODUCTS, item("Keep me", "draft")).await;
+    let url = format!("{PRODUCTS}/{}", kept["id"]);
+    let (status, body) = app.delete(&url).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["message"], "admin may not delete it");
+    assert_eq!(app.get(&url).await.0, StatusCode::OK);
+    assert!(gone.lock().unwrap().is_empty());
+
+    let (_, other) = app.post(PRODUCTS, item("Mouse", "draft")).await;
+    let (status, _) = app.delete(&format!("{PRODUCTS}/{}", other["id"])).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(*gone.lock().unwrap(), [json!("Mouse")]);
+}
+
+#[tokio::test]
+async fn an_action_knows_who_runs_it() {
+    let ctx = context().await;
+    let approve = CustomAction::with_context("approve", "Approve", |action| async move {
+        assert!(!action.headers.contains_key("authorization"));
+        Ok(format!(
+            "{} approved {} in {} ({})",
+            action.user_pid,
+            action.ids.len(),
+            action.locale,
+            action.headers["content-type"],
+        ))
+    });
+    let router = Station::new("Test")
+        .resource(products_resource().action(approve))
+        .resource(categories_resource())
+        .authorize(|_, _| async { true })
+        .mount(Router::new(), &ctx)
+        .unwrap();
+    let app = App { router };
+    let (_, row) = app.post(PRODUCTS, item("Mouse", "draft")).await;
+    let url = format!("{PRODUCTS}/actions/approve");
+    let (status, body) = app.post(&url, json!({ "ids": [row["id"]] })).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["message"], "admin approved 1 in en (application/json)");
+}

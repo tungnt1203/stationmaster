@@ -31,6 +31,7 @@ mod web;
 pub use card::Card;
 pub use id::Id;
 pub use resource::{
-    Action, Choice, CustomAction, CustomFilter, Field, Kind, Resource, Rows, Saved, Saving, Target,
+    Action, ActionContext, Choice, CustomAction, CustomFilter, Deletion, Field, Kind, Resource,
+    Rows, Saved, Saving, Target,
 };
 pub use station::Station;
