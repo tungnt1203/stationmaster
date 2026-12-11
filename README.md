@@ -106,6 +106,14 @@ To list those rows on the target's own page, add `has_many` to it:
 .has_many("products", "category_id")
 ```
 
+## Record titles
+
+Pages call a record `Products #12` unless you name a column for it:
+
+```rust
+products::resource().title("name")
+```
+
 ## Filters
 
 Mark a `select`, `boolean` or `belongs_to` field and the list gets a dropdown
@@ -178,6 +186,18 @@ products::resource().action(
     })
     .confirm(), // ask "are you sure?" first
 )
+```
+
+To ask for something first, use `with_input` and add fields. They're checked
+like any other, and arrive by key:
+
+```rust
+CustomAction::with_input("reject", "Reject", |ctx, ids, input| async move {
+    let reason = input["reason"].as_str().unwrap_or_default();
+    reject(&ctx.db, &ids, reason).await.map_err(|e| e.to_string())?;
+    Ok("Rejected".into())
+})
+.field(Field::textarea("reason").required())
 ```
 
 The returned text is shown to the user, as success for `Ok` and as an error for

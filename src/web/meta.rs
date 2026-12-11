@@ -63,10 +63,12 @@ pub(super) async fn meta(admin: Admin, State(state): State<StationState>) -> Jso
         let mut actions = Vec::new();
         for action in &r.actions {
             if admin.may(&state, r, action.requires).await {
+                let fields: Vec<_> = action.fields.iter().map(|f| messages.field(r, f)).collect();
                 actions.push(json!({
                     "key": action.key,
                     "label": messages.action_label(r, &action.key, &action.label),
                     "confirm": action.confirm,
+                    "fields": fields,
                 }));
             }
         }

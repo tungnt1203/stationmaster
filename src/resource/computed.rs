@@ -53,6 +53,9 @@ impl Resource {
             };
             shown.insert(field.key.clone(), value);
         }
+        if let Some(title) = &self.title {
+            shown.insert("_title".to_string(), record[title].clone());
+        }
         Value::Object(shown)
     }
 }

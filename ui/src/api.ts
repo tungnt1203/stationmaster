@@ -22,7 +22,7 @@ export type Field = {
 };
 
 export type HasMany = { resource: string; key: string };
-export type CustomAction = { key: string; label: string; confirm: boolean };
+export type CustomAction = { key: string; label: string; confirm: boolean; fields: Field[] };
 export type Resource = {
   name: string;
   label: string;
@@ -35,7 +35,12 @@ export type Resource = {
   can: { create: boolean; update: boolean; delete: boolean };
 };
 export type Meta = { title: string; resources: Resource[] };
-export type Row = { id: number; _labels?: Record<string, string> } & Record<string, unknown>;
+export type Row = {
+  id: number;
+  _labels?: Record<string, string>;
+  /** What to call the record, if its resource names a column for that. */
+  _title?: unknown;
+} & Record<string, unknown>;
 export type Choice = { id: number; label: string };
 export type List = { rows: Row[]; total: number; page: number; total_pages: number };
 
@@ -75,6 +80,10 @@ export async function request<T>(url: string, method = 'GET', body?: unknown): P
   }
   return res.status === 204 ? (undefined as T) : res.json();
 }
+
+/** The record's title, else `Products #12`. */
+export const titleOf = (resource: Resource, id: number | string, row?: Row) =>
+  row?._title ? String(row._title) : `${resource.label} #${id}`;
 
 export const endpoint = (resource: Resource, id?: number | string) =>
   `/admin/api/resources/${resource.name}${id === undefined ? '' : `/${id}`}`;

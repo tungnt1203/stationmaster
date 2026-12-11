@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import ActionForm from './ActionForm';
 import { type CustomAction, endpoint, request, type Resource } from './api';
 import { t } from './i18n';
 
@@ -11,27 +12,47 @@ type Props = {
   onError: (e: unknown) => void;
 };
 
-/** One button per custom action. */
+/** One button per custom action. Those that ask for input open a form. */
 export default function Actions({ resource, ids, onDone, onError }: Props) {
   const [running, setRunning] = useState(false);
+  const [asking, setAsking] = useState<CustomAction>();
 
-  const run = (action: CustomAction) => {
+  /** Rejects if the run fails, so a form can show what was wrong. */
+  const run = (action: CustomAction, input: Record<string, unknown>) => {
     const question = t('list.confirm_action', { action: action.label, count: ids.length });
-    if (action.confirm && !window.confirm(question)) return;
+    if (action.confirm && !window.confirm(question)) return Promise.resolve();
     setRunning(true);
-    request<{ message: string }>(`${endpoint(resource)}/actions/${action.key}`, 'POST', { ids })
-      .then(({ message }) => onDone(message))
-      .catch(onError)
+    return request<{ message: string }>(`${endpoint(resource)}/actions/${action.key}`, 'POST', { ids, input })
+      .then(({ message }) => {
+        setAsking(undefined);
+        onDone(message);
+      })
       .finally(() => setRunning(false));
   };
 
   return (
     <>
       {resource.actions.map((a) => (
-        <button key={a.key} type="button" className="btn" disabled={running || ids.length === 0} onClick={() => run(a)}>
+        <button
+          key={a.key}
+          type="button"
+          className="btn"
+          disabled={running || ids.length === 0}
+          onClick={() => (a.fields.length > 0 ? setAsking(a) : run(a, {}).catch(onError))}
+        >
           {a.label}
         </button>
       ))}
+      {asking && ids.length > 0 && (
+        <ActionForm
+          key={asking.key}
+          action={asking}
+          running={running}
+          onRun={(input) => run(asking, input)}
+          onCancel={() => setAsking(undefined)}
+          onError={onError}
+        />
+      )}
     </>
   );
 }

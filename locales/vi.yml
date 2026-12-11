@@ -39,6 +39,7 @@ form:
   new_title: "Thêm %{resource}"
   edit_title: "Sửa %{resource} #%{id}"
   choose: Chọn…
+  edit_record: "Sửa %{title}"
 values:
   true_label: Có
   false_label: Không

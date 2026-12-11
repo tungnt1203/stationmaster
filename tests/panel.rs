@@ -1003,7 +1003,7 @@ async fn actions_follow_permissions() {
     let (_, meta) = app.staff("GET", "/admin/api/meta", None).await;
     assert_eq!(
         meta["resources"][0]["actions"],
-        json!([{ "key": "publish", "label": "Publish", "confirm": false }])
+        json!([{ "key": "publish", "label": "Publish", "confirm": false, "fields": [] }])
     );
     let refuse = format!("{PRODUCTS}/actions/refuse");
     assert_eq!(
@@ -1323,4 +1323,95 @@ async fn refuses_two_scopes_with_one_key() {
             .scope("a", "Again", Condition::all);
     let station = Station::new("Test").resource(resource);
     assert!(station.mount(Router::new(), &ctx).is_err());
+}
+
+/// Renames the chosen products to what the user typed.
+fn renamable() -> Resource {
+    let rename = CustomAction::with_input("rename", "Rename", |ctx, ids, input| async move {
+        for id in ids {
+            let sql = format!(
+                "UPDATE products SET name = '{} {}', price = {} WHERE id = {id}",
+                input["name"].as_str().unwrap(),
+                input["loud"],
+                input["price"],
+            );
+            ctx.db
+                .execute_unprepared(&sql)
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+        Ok("Renamed".to_string())
+    })
+    .field(Field::text("name").required().validate(|v| {
+        (v != "admin")
+            .then_some(())
+            .ok_or_else(|| "That name is taken".to_string())
+    }))
+    .field(Field::boolean("loud"))
+    .field(Field::number("price").default(7));
+    products_resource().title("name").action(rename)
+}
+
+#[tokio::test]
+async fn an_action_asks_for_input_and_checks_it() {
+    let app = app_with(renamable()).await;
+    let id = app.product("Mouse", 1).await;
+    let url = format!("{PRODUCTS}/actions/rename");
+    let record = format!("{PRODUCTS}/{id}");
+
+    for (input, message) in [
+        (json!({}), "Name can't be blank"),
+        (json!({ "name": "admin" }), "That name is taken"),
+    ] {
+        let (status, body) = app.post(&url, json!({ "ids": [id], "input": input })).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(body["errors"], json!({ "name": message }));
+    }
+    assert_eq!(app.get(&record).await.1["name"], "Mouse");
+
+    let (status, body) = app
+        .post(
+            &url,
+            json!({ "ids": [id], "input": { "name": "Trackball" } }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let renamed = app.get(&record).await.1;
+    // The checkbox came through as "no" and the number as its default.
+    assert_eq!(renamed["name"], "Trackball false");
+    assert_eq!(renamed["price"], 7);
+
+    let (_, meta) = app.get("/admin/api/meta").await;
+    let fields = &meta["resources"][0]["actions"][0]["fields"];
+    assert_eq!(fields.as_array().unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn records_carry_their_title() {
+    let app = app_with(renamable()).await;
+    let id = app.product("Mouse", 1).await;
+    assert_eq!(
+        app.get(&format!("{PRODUCTS}/{id}")).await.1["_title"],
+        "Mouse"
+    );
+    assert_eq!(app.get(PRODUCTS).await.1["rows"][0]["_title"], "Mouse");
+}
+
+#[tokio::test]
+async fn refuses_a_wrong_title_or_action_input() {
+    let ctx = context().await;
+    let ask = |field| {
+        CustomAction::with_input("go", "Go", |_, _, _| async { Ok(String::new()) }).field(field)
+    };
+    for resource in [
+        categories_resource().title("colour"),
+        categories_resource()
+            .field(Field::password("name", |p| Ok(p.to_string())))
+            .title("name"),
+        categories_resource().action(ask(Field::belongs_to("x", "categories", "name"))),
+        categories_resource().action(ask(Field::computed("x", |_| Value::Null))),
+    ] {
+        let station = Station::new("Test").resource(resource);
+        assert!(station.mount(Router::new(), &ctx).is_err());
+    }
 }

@@ -14,15 +14,14 @@ list is done.
 - Scopes
 - Field types: text, number, boolean, select, date, email, password, JSON
 - Field options: help, placeholder, default, show or hide per page
-- Custom actions, on one record or many
+- Custom actions, on one record or many, with a form if they need input
+- Record titles
 - Per-resource permissions
 - Translations
 - Generators
 
 ## To do
 
-- **Actions with a form:** ask for input before running
-- **Record titles:** show a name instead of `#12`
 - **Menu:** group resources, give them icons
 - **Dashboards:** metric cards and charts
 - **File uploads**

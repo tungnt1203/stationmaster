@@ -3,12 +3,14 @@
 use std::{future::Future, pin::Pin, sync::Arc};
 
 use loco_rs::app::AppContext;
+use serde_json::{Map, Value};
 
-use super::{Action, Resource};
+use super::{Action, Field, Resource};
 
 type Outcome = Result<String, String>;
-type Handler =
-    dyn Fn(AppContext, Vec<i64>) -> Pin<Box<dyn Future<Output = Outcome> + Send>> + Send + Sync;
+type Handler = dyn Fn(AppContext, Vec<i64>, Map<String, Value>) -> Pin<Box<dyn Future<Output = Outcome> + Send>>
+    + Send
+    + Sync;
 
 /// Something to do with one or more records, beyond editing them.
 ///
@@ -25,6 +27,8 @@ pub struct CustomAction {
     pub(crate) label: String,
     pub(crate) confirm: bool,
     pub(crate) requires: Action,
+    /// What to ask for before running.
+    pub(crate) fields: Vec<Field>,
     handler: Arc<Handler>,
 }
 
@@ -37,13 +41,43 @@ impl CustomAction {
         F: Fn(AppContext, Vec<i64>) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result<String, String>> + Send + 'static,
     {
+        Self::with_input(key, label, move |ctx, ids, _| run(ctx, ids))
+    }
+
+    /// Like [`CustomAction::new`], but `run` also gets what the user typed
+    /// into the action's form, by field key. Add the inputs with
+    /// [`CustomAction::field`].
+    ///
+    /// ```ignore
+    /// CustomAction::with_input("reject", "Reject", |ctx, ids, input| async move {
+    ///     let reason = input["reason"].as_str().unwrap_or_default();
+    ///     reject(&ctx.db, &ids, reason).await.map_err(|e| e.to_string())?;
+    ///     Ok("Rejected".into())
+    /// })
+    /// .field(Field::textarea("reason").required())
+    /// ```
+    pub fn with_input<F, Fut>(key: &str, label: &str, run: F) -> Self
+    where
+        F: Fn(AppContext, Vec<i64>, Map<String, Value>) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<String, String>> + Send + 'static,
+    {
         Self {
             key: key.to_string(),
             label: label.to_string(),
             confirm: false,
             requires: Action::Update,
-            handler: Arc::new(move |ctx, ids| Box::pin(run(ctx, ids))),
+            fields: Vec::new(),
+            handler: Arc::new(move |ctx, ids, input| Box::pin(run(ctx, ids, input))),
         }
+    }
+
+    /// Ask for a value before running. Any field kind but `belongs_to` and
+    /// computed ones, with the same `required`, `default`, `help` and
+    /// `validate` as on a resource.
+    #[must_use]
+    pub fn field(mut self, field: Field) -> Self {
+        self.fields.push(field);
+        self
     }
 
     /// Ask "are you sure?" before running.
@@ -60,8 +94,13 @@ impl CustomAction {
         self
     }
 
-    pub(crate) async fn run(&self, ctx: AppContext, ids: Vec<i64>) -> Outcome {
-        (self.handler)(ctx, ids).await
+    pub(crate) async fn run(
+        &self,
+        ctx: AppContext,
+        ids: Vec<i64>,
+        input: Map<String, Value>,
+    ) -> Outcome {
+        (self.handler)(ctx, ids, input).await
     }
 }
 

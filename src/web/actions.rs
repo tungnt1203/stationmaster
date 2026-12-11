@@ -5,10 +5,10 @@ use axum::{
     Json,
 };
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 use super::{auth::Admin, error::Error, StationState};
-use crate::Action;
+use crate::{resource::validate_input, Action};
 
 /// Most records one run may cover.
 const MAX_RECORDS: usize = 500;
@@ -16,13 +16,16 @@ const MAX_RECORDS: usize = 500;
 #[derive(Deserialize)]
 pub(super) struct Chosen {
     ids: Vec<i64>,
+    /// What was typed into the action's form.
+    #[serde(default)]
+    input: Map<String, Value>,
 }
 
 pub(super) async fn run(
     admin: Admin,
     State(state): State<StationState>,
     Path((name, key)): Path<(String, String)>,
-    Json(Chosen { mut ids }): Json<Chosen>,
+    Json(Chosen { mut ids, input }): Json<Chosen>,
 ) -> Result<Json<Value>, Error> {
     let resource = admin.resource(&state, &name, Action::Read).await?;
     let action = resource
@@ -45,8 +48,10 @@ pub(super) async fn run(
     if found.len() != ids.len() {
         return Err(Error::NotFound);
     }
+    let input = validate_input(resource, &action.fields, &input, &admin.lang.messages)
+        .map_err(Error::Invalid)?;
     let message = action
-        .run(state.ctx.clone(), ids)
+        .run(state.ctx.clone(), ids, input)
         .await
         .map_err(Error::ActionFailed)?;
     Ok(Json(json!({ "message": message })))
