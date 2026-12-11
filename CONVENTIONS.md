@@ -18,6 +18,9 @@
 
 - `resource/` knows nothing about HTTP, `web/` only reads requests and shapes
   responses, database access goes through `repo.rs`.
+- Records are created, edited and deleted only through `write/`, which checks
+  permissions, rows and fields, runs hooks and keeps the history. A new way of
+  changing records calls it; it doesn't repeat those steps.
 - Bad input is a 422 naming the field, never a 500.
 - Text shown to users goes through i18n. `en.yml` and `vi.yml` have the same
   keys.

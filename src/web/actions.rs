@@ -11,7 +11,7 @@ use axum::{
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
-use super::{auth::Admin, error::Error, history, StationState};
+use super::{auth::Admin, error::Error, StationState};
 use crate::{
     resource::{validate_input, ActionContext},
     Action,
@@ -70,7 +70,7 @@ pub(super) async fn run(
     let message = action.run(context).await.map_err(Error::ActionFailed)?;
     let done = format!("action:{key}");
     for id in ids {
-        history::record(&state, &admin, resource, id, &done, None).await;
+        admin.actor(&state).note(resource, id, &done, None).await;
     }
     Ok(Json(json!({ "message": message })))
 }
