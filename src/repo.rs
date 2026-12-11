@@ -33,6 +33,8 @@ pub(crate) enum Filter {
     From(Value),
     /// At most this.
     To(Value),
+    /// The app's own condition; the filter's name isn't a column.
+    Matches(Condition),
 }
 
 #[async_trait]
@@ -202,13 +204,19 @@ where
     ) -> Result<(Vec<Value>, u64), DbErr> {
         let mut select = E::find();
         for (name, filter) in &query.filters {
-            let column = column::<E>(name)?;
             let backend = db.get_database_backend();
-            select = select.filter(match filter {
-                Filter::Equals(value) => column.eq(value.clone()),
-                Filter::From(bound) => compare::<E, A>(backend, column, bound, false)?,
-                Filter::To(bound) => compare::<E, A>(backend, column, bound, true)?,
-            });
+            select = match filter {
+                Filter::Matches(condition) => select.filter(condition.clone()),
+                Filter::Equals(value) => select.filter(column::<E>(name)?.eq(value.clone())),
+                Filter::From(bound) => {
+                    let column = column::<E>(name)?;
+                    select.filter(compare::<E, A>(backend, column, bound, false)?)
+                }
+                Filter::To(bound) => {
+                    let column = column::<E>(name)?;
+                    select.filter(compare::<E, A>(backend, column, bound, true)?)
+                }
+            };
         }
         if let Some(scope) = &query.scope {
             select = select.filter(scope.clone());

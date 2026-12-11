@@ -2,6 +2,7 @@
 
 mod computed;
 mod custom_action;
+mod custom_filter;
 mod export;
 mod field;
 mod filter;
@@ -23,6 +24,7 @@ use serde::{de::DeserializeOwned, Serialize};
 use crate::repo::{Query, Repo, SeaRepo};
 
 pub use custom_action::CustomAction;
+pub use custom_filter::CustomFilter;
 pub use field::{Choice, Field, Kind, Target};
 pub(crate) use many::Link;
 pub use permission::Action;
@@ -50,6 +52,8 @@ pub struct Resource {
     pub(crate) has_many: Vec<HasMany>,
     pub(crate) actions: Vec<CustomAction>,
     pub(crate) scopes: Vec<scope::Scope>,
+    /// Filters the app wrote, besides the filterable fields.
+    pub(crate) filters: Vec<CustomFilter>,
     /// Whether its list can be downloaded.
     pub(crate) exportable: bool,
     /// `None` allows everything.
@@ -86,6 +90,7 @@ impl Resource {
             has_many: Vec::new(),
             actions: Vec::new(),
             scopes: Vec::new(),
+            filters: Vec::new(),
             exportable: false,
             rule: None,
             repo: Arc::new(SeaRepo::<E, A>(PhantomData)),

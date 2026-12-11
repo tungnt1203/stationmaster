@@ -77,6 +77,22 @@ pub(super) async fn meta(admin: Admin, State(state): State<StationState>) -> Jso
             .iter()
             .map(|s| json!({ "key": s.key, "label": messages.scope_label(r, &s.key, &s.label) }))
             .collect();
+        let filters: Vec<_> = r
+            .filters
+            .iter()
+            .map(|f| {
+                let choices: Option<Vec<_>> = f.choices.as_ref().map(|all| {
+                    all.iter()
+                        .map(|c| {
+                            let label = messages.option_label(r, &f.key, &c.value, &c.label);
+                            json!({ "value": c.value, "label": label })
+                        })
+                        .collect()
+                });
+                let label = messages.filter_label(r, &f.key, &f.label);
+                json!({ "key": f.key, "label": label, "choices": choices })
+            })
+            .collect();
         let sections: Vec<_> = r
             .sections
             .iter()
@@ -92,6 +108,7 @@ pub(super) async fn meta(admin: Admin, State(state): State<StationState>) -> Jso
             "has_many": has_many,
             "actions": actions,
             "scopes": scopes,
+            "filters": filters,
             "exportable": r.exportable,
             "can": {
                 "create": admin.may(&state, r, Action::Create).await,

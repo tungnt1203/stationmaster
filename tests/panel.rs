@@ -10,7 +10,7 @@ use sea_orm::{
     ColumnTrait, Condition, ConnectOptions, ConnectionTrait, Database, DbBackend, Schema,
 };
 use serde_json::{json, Value};
-use stationmaster::{Action, Card, CustomAction, Field, Resource, Station};
+use stationmaster::{Action, Card, CustomAction, CustomFilter, Field, Resource, Station};
 use tower::ServiceExt;
 
 mod categories {
@@ -2125,4 +2125,72 @@ async fn filters_times_by_range_however_sqlite_wrote_them() {
     assert_eq!(listed(&app, local).await, ["before", "database"]);
     let (status, _) = app.get(&format!("{PRODUCTS}?f.created_at.from=soon")).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+fn custom_filtered() -> Resource {
+    use sea_orm::{ColumnTrait, Condition};
+    ranged_products()
+        .filter(CustomFilter::select(
+            "cost",
+            "Cost",
+            &[("cheap", "Cheap"), ("dear", "Dear")],
+            |value| {
+                let price = products::Column::Price;
+                Condition::all().add(if value == "cheap" {
+                    price.lt(10)
+                } else {
+                    price.gte(10)
+                })
+            },
+        ))
+        .filter(CustomFilter::text("starts", "Starts with", |text| {
+            Condition::all().add(products::Column::Name.starts_with(text))
+        }))
+        .exportable()
+}
+
+#[tokio::test]
+async fn an_apps_own_filters_narrow_the_list() {
+    let app = app_with(custom_filtered()).await;
+    for (name, price) in [("apple", 5), ("apricot", 20), ("banana", 30)] {
+        app.post(
+            PRODUCTS,
+            json!({ "name": name, "price": price, "status": "draft" }),
+        )
+        .await;
+    }
+    assert_eq!(listed(&app, "f.cost=cheap").await, ["apple"]);
+    assert_eq!(listed(&app, "f.starts=ap").await, ["apple", "apricot"]);
+    // Together, and with a column's filter.
+    assert_eq!(listed(&app, "f.cost=dear&f.starts=ap").await, ["apricot"]);
+    assert_eq!(listed(&app, "f.cost=dear&f.price.to=25").await, ["apricot"]);
+    assert_eq!(listed(&app, "f.cost=&f.starts=").await.len(), 3);
+    let (_, text) = page(&app, &format!("{PRODUCTS}/export?f.cost=cheap")).await;
+    assert_eq!(text.lines().count(), 2, "{text}");
+
+    // Never a value that wasn't offered.
+    let (status, body) = app.get(&format!("{PRODUCTS}?f.cost=free")).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(body["errors"]["cost"].is_string(), "{body}");
+
+    let meta = app.get("/admin/api/meta").await.1;
+    let filters = &meta["resources"][0]["filters"];
+    assert_eq!(filters[0]["choices"][1]["label"], "Dear");
+    assert_eq!(filters[1]["choices"], Value::Null);
+}
+
+#[tokio::test]
+async fn refuses_a_filter_without_a_key_of_its_own() {
+    let ctx = context().await;
+    let filter = |key: &str| CustomFilter::text(key, "F", |_| sea_orm::Condition::all());
+    for resource in [
+        categories_resource().filter(filter("name")),
+        categories_resource().filter(filter("a.b")),
+        categories_resource()
+            .filter(filter("a"))
+            .filter(filter("a")),
+    ] {
+        let station = Station::new("Test").resource(resource);
+        assert!(station.mount(Router::new(), &ctx).is_err());
+    }
 }

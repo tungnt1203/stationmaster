@@ -142,7 +142,7 @@ export default function List({ resource, onError, related }: Props) {
             <Actions resource={resource} ids={selected} onDone={done} onError={onError} />
           </div>
         )}
-        {(searchable || filterable.length > 0) && (
+        {(searchable || filterable.length > 0 || resource.filters.length > 0) && (
           <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 p-3">
             {searchable && (
               <input

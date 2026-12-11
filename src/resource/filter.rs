@@ -1,5 +1,5 @@
 //! Narrowing the list to rows where a column equals a chosen value, or lies
-//! in a range.
+//! in a range. Also reads the app's own filters (`custom_filter.rs`).
 //!
 //! To make another kind of field filterable, give it an arm in [`how`] and an
 //! input in the interface (`ui/src/Filters.tsx`).
@@ -95,6 +95,16 @@ impl Resource {
             if text.is_empty() {
                 continue;
             }
+            if let Some(custom) = self.filters.iter().find(|f| f.key == rest) {
+                if let Some(condition) = custom.condition(text) {
+                    filters.push((rest.to_string(), repo::Filter::Matches(condition)));
+                } else {
+                    let label = messages.filter_label(self, &custom.key, &custom.label);
+                    let message = messages.t("errors.invalid", &[("field", &label)]);
+                    errors.insert(rest.to_string(), message.into());
+                }
+                continue;
+            }
             let (key, end) = match rest.split_once('.') {
                 Some((key, end)) => (key, Some(end)),
                 None => (rest, None),
@@ -102,7 +112,7 @@ impl Resource {
             let field = self.fields.iter().find(|f| f.key == key);
             let filter = field
                 .filter(|f| f.filterable)
-                .and_then(|f| self.filter(f, end, text));
+                .and_then(|f| self.column_filter(f, end, text));
             if let Some(filter) = filter {
                 filters.push((key.to_string(), filter));
             } else {
@@ -119,7 +129,7 @@ impl Resource {
         }
     }
 
-    fn filter(&self, field: &Field, end: Option<&str>, text: &str) -> Option<repo::Filter> {
+    fn column_filter(&self, field: &Field, end: Option<&str>, text: &str) -> Option<repo::Filter> {
         match (how(field.kind)?, end) {
             (How::Equals(parse), None) => parse(field, text).map(repo::Filter::Equals),
             (How::Range, Some(end @ ("from" | "to"))) => {

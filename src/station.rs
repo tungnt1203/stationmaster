@@ -141,7 +141,8 @@ impl Station {
     /// field is sortable or searchable, a password is sortable or searchable,
     /// a JSON field is searchable, a `belongs_to` field names a resource that
     /// isn't registered, a `has_many` has no matching `belongs_to`, two
-    /// actions, scopes, panels, tabs or cards share a key, a many-to-many names a column its
+    /// actions, scopes, panels, tabs or cards share a key, a custom filter's key
+    /// is also a field's or holds a `.`, a many-to-many names a column its
     /// join table doesn't have, an action asks for a relation, file or
     /// computed field, a field names a component but there's no script, or the
     /// title isn't a column that may be shown.
@@ -259,6 +260,19 @@ impl Station {
                 return Err(Error::Message(format!(
                     "admin resource `{}`: panel or tab `{}` is added twice",
                     resource.name, section.label
+                )));
+            }
+            // A filter's key is its query parameter, so it can't be taken by a
+            // column, nor hold the `.` that marks the ends of a range.
+            let mut filters = HashSet::new();
+            if let Some(filter) = resource.filters.iter().find(|filter| {
+                !filters.insert(&filter.key)
+                    || filter.key.contains('.')
+                    || resource.fields.iter().any(|f| f.key == filter.key)
+            }) {
+                return Err(Error::Message(format!(
+                    "admin resource `{}`: filter `{}` needs a key of its own, without `.`",
+                    resource.name, filter.key
                 )));
             }
             let mut scopes = HashSet::new();
