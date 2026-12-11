@@ -61,6 +61,13 @@ pub(crate) trait Repo: Send + Sync {
         column: &str,
         value: sea_orm::Value,
     ) -> Result<u64, DbErr>;
+    /// How many rows have `text` somewhere in `column`.
+    async fn count_containing(
+        &self,
+        db: &DatabaseConnection,
+        column: &str,
+        text: &str,
+    ) -> Result<u64, DbErr>;
     async fn create(
         &self,
         db: &DatabaseConnection,
@@ -278,6 +285,18 @@ where
     ) -> Result<u64, DbErr> {
         E::find()
             .filter(column::<E>(name)?.eq(value))
+            .count(db)
+            .await
+    }
+
+    async fn count_containing(
+        &self,
+        db: &DatabaseConnection,
+        name: &str,
+        text: &str,
+    ) -> Result<u64, DbErr> {
+        E::find()
+            .filter(column::<E>(name)?.contains(text))
             .count(db)
             .await
     }

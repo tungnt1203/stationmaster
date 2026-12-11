@@ -1,5 +1,10 @@
-/* There's nowhere to put attached files yet. */
-trix-toolbar .trix-button-group--file-tools {
+/* Only some fields take pictures. */
+div:not(.takes-pictures) > trix-toolbar .trix-button-group--file-tools {
+  display: none;
+}
+
+/* Captions aren't saved. */
+trix-editor figcaption {
   display: none;
 }
 

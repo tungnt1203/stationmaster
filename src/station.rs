@@ -150,8 +150,9 @@ impl Station {
     }
 
     /// Delete uploaded files that no record holds, such as those picked in a
-    /// form that was never saved. Only files older than `older_than` go, so
-    /// one waiting in an open form is safe. Returns how many were deleted.
+    /// form that was never saved, and pictures no formatted text shows any
+    /// more. Only files older than `older_than` go, so one waiting in an open
+    /// form is safe. Returns how many were deleted.
     ///
     /// Run it from a task or a scheduled job. Storage must not be shared with
     /// another database, whose records this one can't see.
@@ -181,6 +182,25 @@ impl Station {
                 }
             }
         }
+        // Pictures in formatted text may be mentioned by any column that
+        // takes them.
+        let pictures: Vec<(&Resource, &str)> = self
+            .resources
+            .iter()
+            .flat_map(|r| {
+                let fields = r.fields.iter().filter(|f| f.pictures);
+                fields.map(move |f| (r, f.key.as_str()))
+            })
+            .collect();
+        let mut swept = HashSet::new();
+        for &(resource, field) in &pictures {
+            if swept.insert((resource.repo.table(), field)) {
+                deleted += resource
+                    .sweep_pictures(ctx, field, &pictures, cutoff)
+                    .await
+                    .map_err(Error::Message)?;
+            }
+        }
         Ok(deleted)
     }
 
@@ -194,7 +214,7 @@ impl Station {
     /// actions, scopes, panels, tabs or cards share a key, a custom filter's key
     /// is also a field's or holds a `.`, a many-to-many names a column its
     /// join table doesn't have, an action asks for a relation, file or
-    /// computed field, the history table lacks a column, a field names a component but there's no script, or the
+    /// computed field, anything but a resource's `rich_text` takes pictures, the history table lacks a column, a field names a component but there's no script, or the
     /// title isn't a column that may be shown.
     pub fn mount(mut self, router: axum::Router, ctx: &AppContext) -> Result<axum::Router> {
         self.check_declarations()?;
@@ -250,6 +270,19 @@ impl Station {
                 return Err(Error::Message(format!(
                     "admin resource `{}`: computed field `{}` can't be sortable or searchable, \
                      the database doesn't have it",
+                    resource.name, field.key
+                )));
+            }
+            let asked = resource.actions.iter().flat_map(|a| &a.fields);
+            if let Some(field) = resource
+                .fields
+                .iter()
+                .find(|f| f.pictures && f.kind != Kind::RichText)
+                .or_else(|| asked.clone().find(|f| f.pictures))
+            {
+                return Err(Error::Message(format!(
+                    "admin resource `{}`: field `{}` can't take pictures, only a `rich_text` \
+                     field of a resource can",
                     resource.name, field.key
                 )));
             }

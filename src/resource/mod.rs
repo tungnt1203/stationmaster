@@ -10,6 +10,7 @@ mod filter;
 mod many;
 mod password;
 mod permission;
+pub(crate) mod picture;
 pub(crate) mod relations;
 pub(crate) mod rich_text;
 mod rules;

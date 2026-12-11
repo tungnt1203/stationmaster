@@ -11,7 +11,7 @@ list is done.
 - Filters, including ranges of numbers, dates and times
 - Your own filters
 - History: who changed what, and when
-- Rich text editor
+- Rich text editor, with pictures
 - `belongs_to` and `has_many`
 - Computed fields
 - Your own validations
@@ -31,7 +31,3 @@ list is done.
 - Per-resource permissions
 - Translations
 - Generators
-
-## To do
-
-- Pictures in rich text

@@ -3,6 +3,8 @@ import { chosenLocale } from './i18n';
 export type Kind = 'text' | 'textarea' | 'number' | 'boolean' | 'select' | 'datetime' | 'belongs_to' | 'computed' | 'date' | 'email' | 'password' | 'json' | 'many_to_many' | 'file' | 'rich_text';
 
 export type Field = {
+  /** A `rich_text` field that pictures can be put into. */
+  pictures: boolean;
   key: string;
   label: string;
   kind: Kind;

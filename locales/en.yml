@@ -55,6 +55,8 @@ history:
   action: "ran “%{action}”"
   changed: changed
 editor:
+  attachFiles: Insert a picture
+  tooBig: Pictures must be under 10 MB
   bold: Bold
   italic: Italic
   strike: Strikethrough
@@ -84,6 +86,7 @@ errors:
   in_use_hidden: "Can't delete: other records use it"
   database: Database error
   storage: Couldn't reach file storage
+  not_a_picture: Pictures must be PNG, JPEG, GIF or WebP
   not_found: Not found
   card_failed: Couldn't load this card
   bad_selection: Choose between 1 and 500 items
