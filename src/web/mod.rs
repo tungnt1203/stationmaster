@@ -1,6 +1,7 @@
 //! Everything HTTP. Handlers read the request, call into `resource`, and
 //! shape the response.
 
+mod actions;
 mod assets;
 mod auth;
 mod error;
@@ -10,7 +11,12 @@ mod records;
 
 use std::sync::Arc;
 
-use axum::{extract::FromRef, middleware, routing::get, Router};
+use axum::{
+    extract::FromRef,
+    middleware,
+    routing::{get, post},
+    Router,
+};
 use loco_rs::app::AppContext;
 
 use crate::Station;
@@ -41,6 +47,7 @@ pub(crate) fn router(ctx: AppContext, station: Station) -> Router {
             get(records::list).post(records::create),
         )
         .route("/resources/{name}/options/{field}", get(records::options))
+        .route("/resources/{name}/actions/{key}", post(actions::run))
         .route(
             "/resources/{name}/{id}/has_many/{child}/{key}",
             get(records::related),

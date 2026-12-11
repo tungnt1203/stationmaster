@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
+import Actions from './Actions';
 import { endpoint, type List as Page, request, type Resource, type Row } from './api';
 import Filters from './Filters';
 import { Value } from './fields';
 import { t } from './i18n';
+import Notice from './Notice';
 
 type Props = {
   resource: Resource;
@@ -17,6 +19,8 @@ export default function List({ resource, onError, related }: Props) {
   const [query, setQuery] = useState({ q: '', page: 1, sort: '', dir: 'asc' });
   const [filters, setFilters] = useState<Record<string, string>>({});
   const [version, setVersion] = useState(0);
+  const [selected, setSelected] = useState<number[]>([]);
+  const [notice, setNotice] = useState('');
 
   // The foreign key would repeat the same record on every row.
   const columns = resource.fields.filter((f) => f.on_index && f.key !== related?.key);
@@ -24,6 +28,9 @@ export default function List({ resource, onError, related }: Props) {
   const filterable = resource.fields.filter((f) => f.filterable && f.key !== related?.key);
   const narrowed = query.q !== '' || Object.values(filters).some(Boolean);
   const base = `#/${resource.name}`;
+  const selectable = resource.actions.length > 0;
+  const pageIds = data?.rows.map((r) => r.id) ?? [];
+  const allSelected = pageIds.length > 0 && pageIds.every((id) => selected.includes(id));
 
   // Wait for a pause in typing before searching.
   useEffect(() => {
@@ -48,6 +55,8 @@ export default function List({ resource, onError, related }: Props) {
           setQuery((c) => ({ ...c, page: next.total_pages }));
         } else {
           setData(next);
+          // Never act on rows that are no longer on screen.
+          setSelected((ids) => ids.filter((id) => next.rows.some((r) => r.id === id)));
         }
       })
       .catch(onError);
@@ -62,6 +71,15 @@ export default function List({ resource, onError, related }: Props) {
   const filterBy = (key: string, value: string) => {
     setFilters((c) => ({ ...c, [key]: value }));
     setQuery((c) => ({ ...c, page: 1 }));
+  };
+
+  const toggle = (id: number) =>
+    setSelected((ids) => (ids.includes(id) ? ids.filter((i) => i !== id) : [...ids, id]));
+
+  const done = (message: string) => {
+    setNotice(message);
+    setSelected([]);
+    setVersion((v) => v + 1);
   };
 
   const remove = (row: Row) => {
@@ -84,7 +102,16 @@ export default function List({ resource, onError, related }: Props) {
         )}
       </div>
 
+      <Notice message={notice} />
+
       <div className="card">
+        {/* Always there, so picking a row doesn't move the table. */}
+        {selectable && (
+          <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 p-3 text-sm">
+            <span className="text-slate-500">{t('list.selected', { count: selected.length })}</span>
+            <Actions resource={resource} ids={selected} onDone={done} onError={onError} />
+          </div>
+        )}
         {(searchable || filterable.length > 0) && (
           <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 p-3">
             {searchable && (
@@ -104,6 +131,17 @@ export default function List({ resource, onError, related }: Props) {
           <table className="w-full text-left text-sm">
             <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
               <tr>
+                {selectable && (
+                  <th className="w-10 px-4 py-3">
+                    <input
+                      type="checkbox"
+                      className="size-4 accent-indigo-600"
+                      aria-label={t('list.select_all')}
+                      checked={allSelected}
+                      onChange={() => setSelected(allSelected ? [] : pageIds)}
+                    />
+                  </th>
+                )}
                 <th className="px-4 py-3">ID</th>
                 {columns.map((f) => (
                   <th key={f.key} className="px-4 py-3">
@@ -122,6 +160,17 @@ export default function List({ resource, onError, related }: Props) {
             <tbody className="divide-y divide-slate-100">
               {data?.rows.map((row) => (
                 <tr key={row.id} className="hover:bg-slate-50">
+                  {selectable && (
+                    <td className="px-4 py-3">
+                      <input
+                        type="checkbox"
+                        className="size-4 accent-indigo-600"
+                        aria-label={t('list.select_row', { id: row.id })}
+                        checked={selected.includes(row.id)}
+                        onChange={() => toggle(row.id)}
+                      />
+                    </td>
+                  )}
                   <td className="px-4 py-3">
                     <a href={`${base}/${row.id}`} className="font-medium text-indigo-600 hover:underline">#{row.id}</a>
                   </td>
@@ -143,7 +192,7 @@ export default function List({ resource, onError, related }: Props) {
               ))}
               {data?.rows.length === 0 && (
                 <tr>
-                  <td colSpan={columns.length + 2} className="px-4 py-12 text-center text-slate-500">
+                  <td colSpan={columns.length + (selectable ? 3 : 2)} className="px-4 py-12 text-center text-slate-500">
                     {t(narrowed ? 'list.no_match' : 'list.empty')}
                   </td>
                 </tr>

@@ -26,6 +26,10 @@ list:
   search: Search
   all: All
   empty: Nothing here yet.
+  selected: "%{count} selected"
+  select_all: Select all
+  select_row: "Select item #%{id}"
+  confirm_action: "%{action}: %{count} items. Are you sure?"
   no_match: Nothing matches.
   count: "%{count} items"
   page: "Page %{page}/%{total}"
@@ -49,3 +53,4 @@ errors:
   in_use_hidden: "Can't delete: other records use it"
   database: Database error
   not_found: Not found
+  bad_selection: Choose between 1 and 500 items

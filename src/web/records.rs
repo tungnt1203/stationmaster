@@ -99,12 +99,23 @@ async fn page_of(
     let (page, per_page) = (query.page, query.per_page);
     let (mut rows, total) = resource.repo.list(&state.ctx.db, query).await?;
     add_labels(admin, state, resource, &mut rows).await?;
+    let rows: Vec<_> = rows.into_iter().map(|row| present(resource, row)).collect();
     Ok(Json(json!({
         "rows": rows,
         "total": total,
         "page": page,
         "total_pages": total.div_ceil(per_page).max(1),
     })))
+}
+
+/// Cut a row down to what the resource shows, keeping its labels.
+fn present(resource: &Resource, mut row: Value) -> Value {
+    let labels = row.as_object_mut().and_then(|r| r.remove("_labels"));
+    let mut shown = resource.present(row);
+    if let Some(labels) = labels {
+        shown["_labels"] = labels;
+    }
+    shown
 }
 
 /// Name what the rows' foreign keys point to, as far as this user may see.
@@ -132,7 +143,7 @@ pub(super) async fn show(
         .await?
         .ok_or(Error::NotFound)?;
     add_labels(&admin, &state, resource, std::slice::from_mut(&mut row)).await?;
-    Ok(Json(row))
+    Ok(Json(present(resource, row)))
 }
 
 pub(super) async fn create(
@@ -144,7 +155,7 @@ pub(super) async fn create(
     let resource = admin.resource(&state, &name, Action::Create).await?;
     let input = checked(&state, &admin.lang, resource, &input, false).await?;
     let row = resource.repo.create(&state.ctx.db, input).await?;
-    Ok((StatusCode::CREATED, Json(row)))
+    Ok((StatusCode::CREATED, Json(resource.present(row))))
 }
 
 /// `PUT`: the body describes the whole record.
@@ -183,7 +194,8 @@ async fn update(
     } else {
         resource.repo.update(&state.ctx.db, id, input).await?
     };
-    row.map(Json).ok_or(Error::NotFound)
+    row.map(|row| Json(resource.present(row)))
+        .ok_or(Error::NotFound)
 }
 
 pub(super) async fn remove(

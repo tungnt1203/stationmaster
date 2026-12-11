@@ -26,6 +26,10 @@ list:
   search: Tìm kiếm
   all: Tất cả
   empty: Không có dữ liệu.
+  selected: "Đã chọn %{count}"
+  select_all: Chọn tất cả
+  select_row: "Chọn mục #%{id}"
+  confirm_action: "%{action}: %{count} mục. Bạn chắc chứ?"
   no_match: Không có kết quả phù hợp.
   count: "%{count} mục"
   page: "Trang %{page}/%{total}"
@@ -49,3 +53,4 @@ errors:
   in_use_hidden: "Không thể xoá: đang được dùng ở nơi khác"
   database: Lỗi cơ sở dữ liệu
   not_found: Không tìm thấy
+  bad_selection: Hãy chọn từ 1 đến 500 mục

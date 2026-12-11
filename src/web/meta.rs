@@ -60,11 +60,22 @@ pub(super) async fn meta(admin: Admin, State(state): State<StationState>) -> Jso
             .iter()
             .filter(|m| readable.iter().any(|other| other.name == m.resource))
             .collect();
+        let mut actions = Vec::new();
+        for action in &r.actions {
+            if admin.may(&state, r, action.requires).await {
+                actions.push(json!({
+                    "key": action.key,
+                    "label": messages.action_label(r, &action.key, &action.label),
+                    "confirm": action.confirm,
+                }));
+            }
+        }
         resources.push(json!({
             "name": r.name,
             "label": messages.resource_label(r),
             "fields": fields,
             "has_many": has_many,
+            "actions": actions,
             "can": {
                 "create": admin.may(&state, r, Action::Create).await,
                 "update": admin.may(&state, r, Action::Update).await,

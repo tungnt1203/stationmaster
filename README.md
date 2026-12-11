@@ -99,6 +99,41 @@ Field::select("status", &[("draft", "Draft")]).filterable()
 Filters combine with each other and with search. In the API they're `f.`
 parameters: `?f.status=draft&f.category_id=3`.
 
+## Computed fields
+
+A value made from the record rather than stored in it:
+
+```rust
+Field::computed("total", |record| {
+    let price = record["price"].as_i64().unwrap_or(0);
+    (price * record["stock"].as_i64().unwrap_or(0)).into()
+})
+```
+
+It's read-only, and can't be sorted, searched or filtered.
+
+## Actions
+
+Buttons that run your own code on the records picked in the list, or on the one
+being viewed:
+
+```rust
+use stationmaster::CustomAction;
+
+products::resource().action(
+    CustomAction::new("publish", "Publish", |ctx, ids| async move {
+        publish(&ctx.db, &ids).await.map_err(|e| e.to_string())?;
+        Ok(format!("Published {}", ids.len()))
+    })
+    .confirm(), // ask "are you sure?" first
+)
+```
+
+The returned text is shown to the user, as success for `Ok` and as an error for
+`Err`. Running an action needs the `Update` permission; change that with
+`.requires(Action::Delete)`. Translate its label with
+`resources.products.actions.publish`.
+
 ## Permissions
 
 `Station::authorize` decides who gets into the panel. To limit what they can do
@@ -152,7 +187,7 @@ fall back to English.
 
 ## Not yet
 
-Computed fields, custom actions, file uploads, dashboards.
+File uploads, dashboards.
 
 ## Tests
 

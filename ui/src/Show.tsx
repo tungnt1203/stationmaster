@@ -1,18 +1,27 @@
 import { useEffect, useState } from 'react';
+import Actions from './Actions';
 import { endpoint, request, type Resource, type Row } from './api';
 import { Value } from './fields';
 import { t } from './i18n';
 import List from './List';
+import Notice from './Notice';
 
 type Props = { resource: Resource; resources: Resource[]; id: string; onError: (e: unknown) => void };
 
 export default function Show({ resource, resources, id, onError }: Props) {
   const [row, setRow] = useState<Row>();
+  const [notice, setNotice] = useState('');
   const base = `#/${resource.name}`;
 
-  useEffect(() => {
+  const load = () => {
     request<Row>(endpoint(resource, id)).then(setRow).catch(onError);
-  }, []);
+  };
+  useEffect(load, []);
+
+  const done = (message: string) => {
+    setNotice(message);
+    load();
+  };
 
   const remove = () => {
     if (!window.confirm(t('list.confirm_delete', { id }))) return;
@@ -27,14 +36,16 @@ export default function Show({ resource, resources, id, onError }: Props) {
     <>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-4">
         <h1 className="text-2xl font-semibold">{resource.label} #{id}</h1>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <a href={base} className="btn">{t('actions.back')}</a>
+          {row && <Actions resource={resource} ids={[row.id]} onDone={done} onError={onError} />}
           {resource.can.delete && (
             <button type="button" className="btn-danger" onClick={remove}>{t('actions.delete')}</button>
           )}
           {resource.can.update && <a href={`${base}/${id}/edit`} className="btn-primary">{t('actions.edit')}</a>}
         </div>
       </div>
+      <Notice message={notice} />
       {row && (
         <dl className="card divide-y divide-slate-100">
           {resource.fields.map((f) => (

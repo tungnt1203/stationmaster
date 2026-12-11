@@ -1,5 +1,7 @@
 //! What the panel manages. Nothing in here knows about HTTP.
 
+mod computed;
+mod custom_action;
 mod field;
 mod filter;
 mod permission;
@@ -13,6 +15,7 @@ use serde::{de::DeserializeOwned, Serialize};
 
 use crate::repo::{Query, Repo, SeaRepo};
 
+pub use custom_action::CustomAction;
 pub use field::{Choice, Field, Kind, Target};
 pub use permission::Action;
 pub(crate) use relations::HasMany;
@@ -29,6 +32,7 @@ pub struct Resource {
     pub(crate) label: String,
     pub(crate) fields: Vec<Field>,
     pub(crate) has_many: Vec<HasMany>,
+    pub(crate) actions: Vec<CustomAction>,
     /// `None` allows everything.
     rule: Option<permission::Rule>,
     pub(crate) repo: Arc<dyn Repo>,
@@ -57,6 +61,7 @@ impl Resource {
             label: label.to_string(),
             fields: Vec::new(),
             has_many: Vec::new(),
+            actions: Vec::new(),
             rule: None,
             repo: Arc::new(SeaRepo::<E, A>(PhantomData)),
         }

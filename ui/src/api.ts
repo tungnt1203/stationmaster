@@ -1,6 +1,6 @@
 import { chosenLocale } from './i18n';
 
-export type Kind = 'text' | 'textarea' | 'number' | 'boolean' | 'select' | 'datetime' | 'belongs_to';
+export type Kind = 'text' | 'textarea' | 'number' | 'boolean' | 'select' | 'datetime' | 'belongs_to' | 'computed';
 
 export type Field = {
   key: string;
@@ -17,11 +17,14 @@ export type Field = {
 };
 
 export type HasMany = { resource: string; key: string };
+export type CustomAction = { key: string; label: string; confirm: boolean };
 export type Resource = {
   name: string;
   label: string;
   fields: Field[];
   has_many: HasMany[];
+  /** The custom actions this user may run. */
+  actions: CustomAction[];
   /** What the signed-in user may do besides reading. */
   can: { create: boolean; update: boolean; delete: boolean };
 };
