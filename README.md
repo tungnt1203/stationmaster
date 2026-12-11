@@ -154,8 +154,9 @@ async fn after_context(ctx: AppContext) -> Result<AppContext> {
 }
 ```
 
-Uploads are limited to 10 MB and always download rather than open in the
-browser.
+Images (PNG, JPEG, GIF, WebP, AVIF) are previewed in the list, on the record's
+page and in the form. Uploads are limited to 10 MB and clicking one downloads
+it rather than opening it in the browser.
 
 When a record is deleted, or its file replaced or removed, the panel deletes
 the old file, unless another record still holds it. It only deletes files it

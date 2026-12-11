@@ -100,11 +100,12 @@ export async function upload(url: string, file: File): Promise<string> {
   return (await res.json()).path;
 }
 
+export const blobOf = async (url: string) => (await send(url, {}, 'application/json')).blob();
+
 /** Save a file to the user's computer. A plain link couldn't send the token. */
 export async function download(url: string, filename: string) {
-  const blob = await (await send(url, {}, 'application/json')).blob();
   const link = document.createElement('a');
-  link.href = URL.createObjectURL(blob);
+  link.href = URL.createObjectURL(await blobOf(url));
   link.download = filename;
   link.click();
   URL.revokeObjectURL(link.href);

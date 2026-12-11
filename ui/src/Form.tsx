@@ -87,6 +87,9 @@ export default function Form({ resource, id, onError }: Props) {
                     onChange={(v) => setValues((c) => ({ ...c, [f.key]: v }))}
                     choicesUrl={`${endpoint(resource)}/options/${f.key}`}
                     uploadUrl={`${endpoint(resource)}/uploads/${f.key}`}
+                    savedUrl={
+                      id && saved && values[f.key] === saved[f.key] ? `${endpoint(resource, id)}/files/${f.key}` : undefined
+                    }
                     onBusy={(busy) => setUploads((n) => n + (busy ? 1 : -1))}
                     onError={onError}
                   />
