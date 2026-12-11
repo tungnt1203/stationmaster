@@ -102,7 +102,10 @@ pub(super) async fn meta(admin: Admin, State(state): State<StationState>) -> Jso
             .iter()
             .map(|s| json!({ "label": messages.section_label(r, &s.label), "tab": s.tab }))
             .collect();
+        let update = admin.may(&state, r, Action::Update).await;
+        let bulk: Vec<_> = r.bulk_fields().filter(|_| update).collect();
         resources.push(json!({
+            "bulk": bulk,
             "name": r.name,
             "label": messages.resource_label(r),
             "group": r.group.as_deref().map(|g| messages.group_label(g)),
@@ -121,7 +124,7 @@ pub(super) async fn meta(admin: Admin, State(state): State<StationState>) -> Jso
             "trash": r.trash.is_some(),
             "can": {
                 "create": admin.may(&state, r, Action::Create).await,
-                "update": admin.may(&state, r, Action::Update).await,
+                "update": update,
                 "delete": admin.may(&state, r, Action::Delete).await,
             },
         }));

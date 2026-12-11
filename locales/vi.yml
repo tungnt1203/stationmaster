@@ -28,6 +28,11 @@ login:
   password: Mật khẩu
   failed: Email hoặc mật khẩu không đúng
   expired: Phiên đăng nhập đã hết hạn
+bulk:
+  title: "Sửa %{count} mục"
+  hint: Tick ô muốn đổi. Những ô còn lại giữ nguyên.
+  saved: "Đã lưu %{count} mục."
+  failed: "%{count} mục không lưu được: %{reasons}"
 search:
   open: Tìm kiếm
   placeholder: Tìm trong tất cả…

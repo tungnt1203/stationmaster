@@ -53,6 +53,8 @@ export type Resource = {
   history: boolean;
   /** Whether deleting moves records to a trash. */
   trash: boolean;
+  /** The fields this user may change on many records at once. */
+  bulk: string[];
   /** The custom actions this user may run. */
   actions: CustomAction[];
   /** What the signed-in user may do besides reading. */

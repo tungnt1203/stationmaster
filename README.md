@@ -464,6 +464,22 @@ switch between page sizes.
 What a list is showing (search, filters, scope, sorting, page) is kept in its
 address, so it survives a reload and can be sent to someone else.
 
+## Edit many at once
+
+Say which fields may be changed on many records together:
+
+```rust
+products::resource().bulk_editable(&["status", "category_id", "price"])
+```
+
+Select rows in the list, press **Edit**, tick what to change and save. Each
+record is saved as if edited by itself, so permissions, `rows`, validations,
+hooks and history all apply. Records that can't take the change are listed with
+the reason; the others are saved.
+
+Fields that are read-only, `unique`, passwords, files or rich text can't be
+listed. One edit covers at most 500 records.
+
 ## Search everything
 
 Press **⌘K** (**Ctrl K**) to search every resource that has a `searchable`

@@ -28,6 +28,11 @@ login:
   password: Password
   failed: Wrong email or password
   expired: Your session has expired
+bulk:
+  title: "Edit %{count} items"
+  hint: Tick what to change. The rest stays as it is.
+  saved: "Saved %{count}."
+  failed: "%{count} couldn't be saved: %{reasons}"
 search:
   open: Search
   placeholder: Search everything…

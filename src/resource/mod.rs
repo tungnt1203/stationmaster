@@ -49,6 +49,8 @@ pub struct Resource {
     pub(crate) scopes: Vec<list::Scope>,
     /// Filters the app wrote, besides the filterable fields.
     pub(crate) filters: Vec<CustomFilter>,
+    /// Set by [`Resource::bulk_editable`].
+    bulk: Vec<String>,
     /// Whether the search over every resource looks here.
     pub(crate) global_search: bool,
     /// Whether its list can be downloaded.
@@ -103,6 +105,7 @@ impl Resource {
             actions: Vec::new(),
             scopes: Vec::new(),
             filters: Vec::new(),
+            bulk: Vec::new(),
             global_search: true,
             exportable: false,
             sort: None,

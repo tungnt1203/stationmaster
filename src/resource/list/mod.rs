@@ -1,6 +1,7 @@
 //! A resource's list: what it asks the database for, and the ways to narrow,
 //! order, page and download it.
 
+mod bulk;
 mod custom_filter;
 mod export;
 mod filter;

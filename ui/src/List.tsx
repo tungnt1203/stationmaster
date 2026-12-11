@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import Actions from './Actions';
+import BulkEdit from './BulkEdit';
 import { download, endpoint, type List as Page, request, type Resource, type Row, type Id, shortId } from './api';
 import Filters from './Filters';
 import { Value } from './fields';
@@ -55,7 +56,8 @@ export default function List({ resource, onError, related }: Props) {
     : `${base}/new`;
   // What can be done with what's in the trash.
   const bin = { restore: resource.can.update, delete: resource.can.delete };
-  const selectable = trashed ? bin.restore || bin.delete : resource.actions.length > 0;
+  const bulk = resource.bulk.length > 0;
+  const selectable = trashed ? bin.restore || bin.delete : bulk || resource.actions.length > 0;
   const pageIds = data?.rows.map((r) => r.id) ?? [];
   const allSelected = pageIds.length > 0 && pageIds.every((id) => selected.includes(id));
 
@@ -207,7 +209,10 @@ export default function List({ resource, onError, related }: Props) {
             {trashed ? (
               <TrashButtons resource={resource} ids={selected} can={bin} onDone={() => done('')} onError={onError} />
             ) : (
-              <Actions resource={resource} ids={selected} onDone={done} onError={onError} />
+              <>
+                {bulk && <BulkEdit resource={resource} ids={selected} onDone={done} onError={onError} />}
+                <Actions resource={resource} ids={selected} onDone={done} onError={onError} />
+              </>
             )}
           </div>
         )}
