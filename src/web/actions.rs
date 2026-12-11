@@ -27,7 +27,7 @@ pub(super) async fn run(
     Path((name, key)): Path<(String, String)>,
     Json(Chosen { mut ids, input }): Json<Chosen>,
 ) -> Result<Json<Value>, Error> {
-    let resource = admin.resource(&state, &name, Action::Read).await?;
+    let resource = &*admin.resource(&state, &name, Action::Read).await?;
     let action = resource
         .actions
         .iter()

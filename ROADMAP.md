@@ -33,6 +33,7 @@ list is done.
 - Search as you type in `belongs_to` and many-to-many
 - "New" on a `has_many` list, with the parent filled in
 - Hooks before and after saving, knowing the signed-in user
+- Hide or lock fields per user
 - Translations
 - Generators
 
@@ -40,9 +41,8 @@ list is done.
 
 In order. The reasons are in [docs/avo-comparison.md](docs/avo-comparison.md).
 
-1. Hide or lock fields per user
-2. Default sort and page size
-3. UUID primary keys
-4. Your own pages
-5. Search across resources
-6. More field types
+1. Default sort and page size
+2. UUID primary keys
+3. Your own pages
+4. Search across resources
+5. More field types

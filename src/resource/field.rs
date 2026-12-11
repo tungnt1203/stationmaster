@@ -1,3 +1,4 @@
+use super::field_rules::Gate;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -77,6 +78,12 @@ pub struct Field {
     pub(crate) component: Option<String>,
     /// Set by [`Field::pictures`].
     pub(crate) pictures: bool,
+    /// Set by [`Field::visible_if`].
+    #[serde(skip)]
+    pub(crate) see: Option<Gate>,
+    /// Set by [`Field::editable_if`].
+    #[serde(skip)]
+    pub(crate) edit: Option<Gate>,
 }
 
 impl Field {
@@ -106,6 +113,8 @@ impl Field {
             section: None,
             component: None,
             pictures: false,
+            see: None,
+            edit: None,
         }
     }
 

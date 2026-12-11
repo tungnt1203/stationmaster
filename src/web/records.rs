@@ -64,7 +64,7 @@ pub(super) async fn list(
     Path(name): Path<String>,
     Query(params): Query<HashMap<String, String>>,
 ) -> Result<Json<Value>, Error> {
-    let resource = admin.resource(&state, &name, Action::Read).await?;
+    let resource = &*admin.resource(&state, &name, Action::Read).await?;
     let rows = admin.rows(&state, resource).await;
     let query = list_query(&admin.lang, resource, &params, rows)?;
     page_of(&admin, &state, resource, query).await
@@ -77,7 +77,7 @@ pub(super) async fn related(
     Path((name, id, child, key)): Path<(String, i64, String, String)>,
     Query(params): Query<HashMap<String, String>>,
 ) -> Result<Json<Value>, Error> {
-    let parent = admin.resource(&state, &name, Action::Read).await?;
+    let parent = &*admin.resource(&state, &name, Action::Read).await?;
     if !parent
         .has_many
         .iter()
@@ -85,7 +85,11 @@ pub(super) async fn related(
     {
         return Err(Error::NotFound);
     }
-    let child = admin.resource(&state, &child, Action::Read).await?;
+    let child = &*admin.resource(&state, &child, Action::Read).await?;
+    // Listing by a field the user can't see would give its values away.
+    if !child.fields.iter().any(|f| f.key == key) {
+        return Err(Error::NotFound);
+    }
     let reach = admin.rows(&state, parent).await;
     parent
         .repo
@@ -167,7 +171,7 @@ pub(super) async fn show(
     State(state): State<StationState>,
     Path((name, id)): Path<(String, i64)>,
 ) -> Result<Json<Value>, Error> {
-    let resource = admin.resource(&state, &name, Action::Read).await?;
+    let resource = &*admin.resource(&state, &name, Action::Read).await?;
     let reach = admin.rows(&state, resource).await;
     let mut row = resource
         .repo
@@ -185,7 +189,8 @@ pub(super) async fn create(
     Path(name): Path<String>,
     Json(input): Input,
 ) -> Result<(StatusCode, Json<Value>), Error> {
-    let resource = admin.resource(&state, &name, Action::Create).await?;
+    let resource = &*admin.resource(&state, &name, Action::Create).await?;
+    let whole = whole(&state, resource)?;
     let mut input = checked(&admin, &state, resource, &input, Write::Create, None).await?;
     let links = take_links(resource, &mut input);
     let input = resource.saving(&state.ctx, &admin.pid, None, input).await?;
@@ -195,7 +200,7 @@ pub(super) async fn create(
         .create(&state.ctx.db, input, &reach)
         .await?
         .ok_or(Error::OutsideRows)?;
-    let mut row = save_links(&state, resource, row, links).await?;
+    let mut row = save_links(&state, whole, row, links).await?;
     if let Some(id) = row["id"].as_i64() {
         history::record(&state, &admin, resource, id, "create", None).await;
     }
@@ -232,7 +237,10 @@ async fn update(
     input: &Map<String, Value>,
     write: Write,
 ) -> Result<Json<Value>, Error> {
-    let resource = admin.resource(state, name, Action::Update).await?;
+    let resource = &*admin.resource(state, name, Action::Update).await?;
+    // History and clean-up cover every field: a hook may write one the user
+    // can't.
+    let whole = whole(state, resource)?;
     let reach = admin.rows(state, resource).await;
     // What the record held before: to note what changed, and to clear out
     // files it lets go of.
@@ -241,7 +249,7 @@ async fn update(
         .find(&state.ctx.db, id, &reach)
         .await?
         .ok_or(Error::NotFound)?;
-    relations::load_links(&state.ctx.db, resource, std::slice::from_mut(&mut before)).await?;
+    relations::load_links(&state.ctx.db, whole, std::slice::from_mut(&mut before)).await?;
     let mut input = checked(admin, state, resource, input, write, Some(&before)).await?;
     let links = take_links(resource, &mut input);
     let input = resource
@@ -265,9 +273,9 @@ async fn update(
             Written::Outside => return Err(Error::OutsideRows),
         }
     };
-    let mut row = save_links(state, resource, row, links).await?;
-    files::discard(state, resource, &before, Some(&row)).await;
-    let changes = resource.changes(&before, &row);
+    let mut row = save_links(state, whole, row, links).await?;
+    files::discard(state, whole, &before, Some(&row)).await;
+    let changes = whole.changes(&before, &row);
     if !changes.is_empty() {
         history::record(state, admin, resource, id, "update", Some(changes)).await;
     }
@@ -276,6 +284,11 @@ async fn update(
         .await;
     add_labels(admin, state, resource, std::slice::from_mut(&mut row)).await?;
     Ok(Json(resource.present(row)))
+}
+
+/// The resource with all its fields, whoever is asking.
+fn whole<'a>(state: &'a StationState, resource: &Resource) -> Result<&'a Resource, Error> {
+    relations::find(&state.station.resources, &resource.name).ok_or(Error::NotFound)
 }
 
 /// Pull the many-to-many ids out of validated input: they aren't columns.
@@ -316,7 +329,9 @@ pub(super) async fn remove(
     State(state): State<StationState>,
     Path((name, id)): Path<(String, i64)>,
 ) -> Result<StatusCode, Error> {
+    // Deleting takes every link and file along, seen or not.
     let target = admin.resource(&state, &name, Action::Delete).await?;
+    let target = whole(&state, &target)?;
     let reach = admin.rows(&state, target).await;
     let before = target
         .repo
@@ -367,7 +382,7 @@ pub(super) async fn options(
     Path((name, field)): Path<(String, String)>,
     Query(asked): Query<Asked>,
 ) -> Result<Json<Vec<Value>>, Error> {
-    let owner = admin.resource(&state, &name, Action::Read).await?;
+    let owner = &*admin.resource(&state, &name, Action::Read).await?;
     let target = owner
         .fields
         .iter()

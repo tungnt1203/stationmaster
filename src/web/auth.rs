@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::{borrow::Cow, collections::HashSet};
 
 use axum::{extract::FromRequestParts, http::request::Parts};
 use loco_rs::controller::extractor::auth::JWT;
@@ -26,16 +26,17 @@ impl Admin {
         resource.allows(&state.ctx, &self.pid, action).await
     }
 
-    /// The resource called `name`, if this user may do `action` with it.
+    /// The resource called `name`, if this user may do `action` with it, with
+    /// only the fields they may see.
     pub(super) async fn resource<'a>(
         &self,
         state: &'a StationState,
         name: &str,
         action: Action,
-    ) -> Result<&'a Resource, Error> {
+    ) -> Result<Cow<'a, Resource>, Error> {
         let resource = relations::find(&state.station.resources, name).ok_or(Error::NotFound)?;
         if self.may(state, resource, action).await {
-            Ok(resource)
+            Ok(resource.for_user(&state.ctx, &self.pid).await)
         } else {
             Err(Error::NotAllowed)
         }

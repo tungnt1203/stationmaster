@@ -558,6 +558,31 @@ Your own queries aren't limited: dashboard cards, and whatever a custom action
 looks up besides the records it was given. Nor are
 [pictures](#pictures) in rich text, which anyone with the address can see.
 
+## Fields per user
+
+Hide a field from some users, or let them see it without changing it:
+
+```rust
+use loco_rs::app::AppContext;
+use stationmaster::Field;
+
+async fn manager(ctx: AppContext, user_pid: String) -> bool {
+    is_manager(&ctx, &user_pid).await
+}
+
+// only managers know the cost
+Field::number("cost").visible_if(manager)
+// everyone sees the price, only managers change it
+Field::number("price").editable_if(manager)
+```
+
+To anyone else a hidden field doesn't exist: it's left off every page, export
+and history entry, can't be searched, sorted or filtered by, and is ignored if
+sent. A field they may not edit is like a `readonly` one.
+
+When such a user creates a record, a column that can't be empty needs a default
+from the database or from [`before_save`](#hooks).
+
 ## Languages
 
 English by default. `en` and `vi` are built in.

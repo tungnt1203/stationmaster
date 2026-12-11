@@ -6,6 +6,7 @@ mod custom_action;
 mod custom_filter;
 mod export;
 mod field;
+mod field_rules;
 mod filter;
 mod hooks;
 mod many;

@@ -50,11 +50,15 @@ pub(super) async fn upload(
     Query(Named { filename }): Query<Named>,
     content: Bytes,
 ) -> Result<(StatusCode, Json<Value>), Error> {
-    let resource = admin.resource(&state, &name, Action::Read).await?;
+    let resource = &*admin.resource(&state, &name, Action::Read).await?;
     // Whoever may write records here may upload for them.
     if !admin.may(&state, resource, Action::Create).await
         && !admin.may(&state, resource, Action::Update).await
     {
+        return Err(Error::NotAllowed);
+    }
+    // Nothing to upload to a field this user can't change.
+    if resource.fields.iter().any(|f| f.key == field && f.readonly) {
         return Err(Error::NotAllowed);
     }
     let id = uuid::Uuid::new_v4();
@@ -124,7 +128,7 @@ pub(super) async fn download(
     State(state): State<StationState>,
     Path((name, id, field)): Path<(String, i64, String)>,
 ) -> Result<impl IntoResponse, Error> {
-    let resource = admin.resource(&state, &name, Action::Read).await?;
+    let resource = &*admin.resource(&state, &name, Action::Read).await?;
     if !is_file_field(resource, &field) {
         return Err(Error::NotFound);
     }
