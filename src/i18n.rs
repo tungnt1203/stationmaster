@@ -71,6 +71,11 @@ impl Messages {
         self.get_or(&format!("cards.{key}"), label)
     }
 
+    /// `pages.{key}`, else the label written in code.
+    pub fn page_label(&self, key: &str, label: &str) -> String {
+        self.get_or(&format!("pages.{key}"), label)
+    }
+
     /// `resources.{resource}.fields.{field}`, else the label written in code.
     pub fn field_label(&self, resource: &Resource, field: &Field) -> String {
         let key = format!("resources.{}.fields.{}", resource.name, field.key);

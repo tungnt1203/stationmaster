@@ -14,10 +14,12 @@ static UI: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/ui/dist");
 
 const JAVASCRIPT: &str = "text/javascript; charset=utf-8";
 
-/// What the app's scripts call to register their components.
+/// What the app's scripts call to register their components and pages.
 const REGISTRY: &str = "window.stationmaster = {
   fields: {},
   field(name, component) { this.fields[name] = component; },
+  pages: {},
+  page(key, page) { this.pages[key] = page; },
 };
 ";
 

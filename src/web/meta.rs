@@ -133,12 +133,24 @@ pub(super) async fn meta(admin: Admin, State(state): State<StationState>) -> Jso
             break;
         }
     }
+    let mut pages = Vec::new();
+    for page in &state.station.pages {
+        if page.visible_to(&state.ctx, &admin.pid).await {
+            pages.push(json!({
+                "key": page.key,
+                "label": messages.page_label(&page.key, &page.label),
+                "group": page.group.as_deref().map(|g| messages.group_label(g)),
+                "icon": page.icon,
+            }));
+        }
+    }
     let search = readable
         .iter()
         .any(|r| r.global_search && r.fields.iter().any(|f| f.searchable));
     Json(json!({
         "title": state.station.title,
         "search": search,
+        "pages": pages,
         "resources": resources,
         "dashboard": dashboard,
     }))

@@ -18,7 +18,7 @@ use crate::{
     history, i18n,
     repo::{Repo, SeaRepo},
     resource::relations,
-    web, Card, Kind, Resource,
+    web, Card, Kind, Page, Resource,
 };
 
 type Authorize =
@@ -31,6 +31,7 @@ pub struct Station {
     pub(crate) translations: HashMap<String, Arc<i18n::Messages>>,
     pub(crate) resources: Vec<Resource>,
     pub(crate) cards: Vec<Card>,
+    pub(crate) pages: Vec<Page>,
     /// The app's own JavaScript.
     pub(crate) scripts: Vec<String>,
     /// The table of who changed what.
@@ -47,6 +48,7 @@ impl Station {
             translations: HashMap::new(),
             resources: Vec::new(),
             cards: Vec::new(),
+            pages: Vec::new(),
             scripts: Vec::new(),
             history: None,
             user_name: None,
@@ -90,8 +92,16 @@ impl Station {
         self
     }
 
+    /// Add a page of your own to the menu.
+    #[must_use]
+    pub fn page(mut self, page: Page) -> Self {
+        self.pages.push(page);
+        self
+    }
+
     /// Run your own JavaScript in the panel, before it draws anything. Use it
-    /// to register what [`Field::component`](crate::Field::component) names.
+    /// to register your [`Page`]s and what
+    /// [`Field::component`](crate::Field::component) names.
     /// It's served to anyone, so keep secrets out of it.
     ///
     /// ```ignore
@@ -215,8 +225,11 @@ impl Station {
     /// actions, scopes, panels, tabs or cards share a key, a custom filter's key
     /// is also a field's or holds a `.`, a many-to-many names a column its
     /// join table doesn't have, an action asks for a relation, file or
-    /// computed field, anything but a resource's `rich_text` takes pictures, the history table lacks a column, a field names a component but there's no script, or the
-    /// title isn't a column that may be shown.
+    /// computed field, anything but a resource's `rich_text` takes pictures,
+    /// the history table lacks a column, a field names a component or a page is
+    /// added but there's no script, two pages share a key or one has a key that
+    /// isn't letters, digits, `-` and `_`, or the title isn't a column that may
+    /// be shown.
     pub fn mount(mut self, router: axum::Router, ctx: &AppContext) -> Result<axum::Router> {
         self.check_declarations()?;
         for locale in &self.locales {
@@ -234,6 +247,24 @@ impl Station {
                 "admin card `{}` is added twice",
                 card.key
             )));
+        }
+        let mut pages = HashSet::new();
+        for page in &self.pages {
+            let plain = !page.key.is_empty()
+                && page
+                    .key
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+            let wrong = if !plain {
+                "needs a key of letters, digits, `-` and `_`"
+            } else if !pages.insert(&page.key) {
+                "is added twice"
+            } else if self.scripts.is_empty() {
+                "has nothing to draw it: add a script with `Station::script`"
+            } else {
+                continue;
+            };
+            return Err(Error::Message(format!("admin page `{}` {wrong}", page.key)));
         }
         if let Some(history) = &self.history {
             if let Some(column) = std::iter::once("id")

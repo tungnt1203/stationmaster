@@ -7,9 +7,19 @@ export type Component = {
   edit?: (el: HTMLElement, value: unknown, onChange: (value: unknown) => void, info: { field: Field }) => void;
 };
 
+/** What an app registers with `stationmaster.page(key, ...)`. */
+export type PageComponent = {
+  /** May return a function to call when the page is left or drawn again. */
+  render: (
+    el: HTMLElement,
+    data: unknown,
+    info: { reload: (params?: Record<string, string>) => void },
+  ) => void | (() => void);
+};
+
 declare global {
   interface Window {
-    stationmaster?: { fields: Record<string, Component> };
+    stationmaster?: { fields: Record<string, Component>; pages: Record<string, PageComponent> };
   }
 }
 

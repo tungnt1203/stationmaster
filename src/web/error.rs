@@ -46,6 +46,8 @@ pub(super) enum Error {
     Stale,
     /// What was uploaded as a picture isn't one the panel takes.
     NotAPicture,
+    /// The app's own code couldn't load a page.
+    PageFailed,
     /// The app's storage refused.
     Storage(String),
     Database(DbErr),
@@ -89,7 +91,9 @@ impl Error {
             | Self::OutsideRows
             | Self::Duplicate => StatusCode::UNPROCESSABLE_ENTITY,
             Self::InUse { .. } | Self::InUseHidden | Self::Stale => StatusCode::CONFLICT,
-            Self::Database(_) | Self::Storage(_) => StatusCode::INTERNAL_SERVER_ERROR,
+            Self::Database(_) | Self::Storage(_) | Self::PageFailed => {
+                StatusCode::INTERNAL_SERVER_ERROR
+            }
         }
     }
 
@@ -109,6 +113,7 @@ impl Error {
             Self::ActionFailed(message) => message.clone(),
             Self::Database(_) => text("errors.database"),
             Self::Storage(_) => text("errors.storage"),
+            Self::PageFailed => text("errors.page_failed"),
             Self::NotAPicture => text("errors.not_a_picture"),
             Self::OutsideRows => text("errors.outside_rows"),
             Self::Duplicate => text("errors.duplicate"),

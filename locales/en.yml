@@ -18,6 +18,8 @@ actions:
 app:
   resources: Resources
   dashboard: Dashboard
+  pages: Pages
+  page_not_drawn: No script draws this page.
   loading: Loading…
   no_resources: No resources yet.
 login:
@@ -124,5 +126,6 @@ errors:
   outside_rows: "Not saved: you wouldn't be able to see this record afterwards"
   not_found: Not found
   card_failed: Couldn't load this card
+  page_failed: Couldn't load this page
   bad_selection: Choose between 1 and 500 items
   too_many_rows: "Too many to export: narrow the list to %{max} items or fewer"
