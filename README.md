@@ -42,7 +42,7 @@ stationmaster = { git = "https://github.com/tungnt1203/stationmaster" }
 Resource::new::<Entity, ActiveModel>("products", "Products")
     .field(Field::text("name").searchable().sortable())
     .field(Field::number("price").sortable())
-    .field(Field::select("status", &[("draft", "Draft")]))
+    .field(Field::select("status", &[("draft", "Draft")]).filterable())
     .field(Field::textarea("description"))
     .field(Field::datetime("created_at").label("Created").sortable())
 ```
@@ -74,7 +74,7 @@ The target must also be a registered resource. The panel refuses to delete a
 row that another resource still points to.
 
 Modifiers: `label`, `required`, `optional`, `readonly`, `sortable`,
-`searchable`, `hide_on_index`.
+`searchable`, `filterable`, `hide_on_index`.
 
 Labels come from column names (`category_id` reads "Category"). Fields on
 `NOT NULL` columns are required unless marked `optional`; checkboxes never are.
@@ -86,6 +86,18 @@ To list those rows on the target's own page, add `has_many` to it:
 // in the `categories` resource
 .has_many("products", "category_id")
 ```
+
+## Filters
+
+Mark a `select`, `boolean` or `belongs_to` field and the list gets a dropdown
+for it:
+
+```rust
+Field::select("status", &[("draft", "Draft")]).filterable()
+```
+
+Filters combine with each other and with search. In the API they're `f.`
+parameters: `?f.status=draft&f.category_id=3`.
 
 ## Languages
 
@@ -122,8 +134,8 @@ fall back to English.
 
 ## Not yet
 
-Filters, computed fields, custom actions, file uploads, dashboards, per-resource
-permissions.
+Computed fields, custom actions, file uploads, dashboards,
+per-resource permissions.
 
 ## Tests
 

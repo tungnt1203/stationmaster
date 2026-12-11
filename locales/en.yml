@@ -24,7 +24,9 @@ login:
   expired: Your session has expired
 list:
   search: Search
+  all: All
   empty: Nothing here yet.
+  no_match: Nothing matches.
   count: "%{count} items"
   page: "Page %{page}/%{total}"
   actions: Actions

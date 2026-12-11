@@ -76,8 +76,9 @@ impl Station {
     /// Add the panel's routes under `/admin`.
     ///
     /// Fails if two resources share a name, a field names a column its table
-    /// doesn't have, a `belongs_to` field names a resource that isn't
-    /// registered, or a `has_many` has no matching `belongs_to`.
+    /// doesn't have, a field is `filterable` but its kind can't be, a
+    /// `belongs_to` field names a resource that isn't registered, or a
+    /// `has_many` has no matching `belongs_to`.
     pub fn mount(mut self, router: axum::Router, ctx: &AppContext) -> Result<axum::Router> {
         self.check_declarations()?;
         for locale in &self.locales {
@@ -105,6 +106,17 @@ impl Station {
                         resource.name
                     )));
                 }
+            }
+            if let Some(field) = resource
+                .fields
+                .iter()
+                .find(|f| f.filterable && !f.can_filter())
+            {
+                return Err(Error::Message(format!(
+                    "admin resource `{}`: field `{}` can't be filterable, only `select`, \
+                     `boolean` and `belongs_to` fields can",
+                    resource.name, field.key
+                )));
             }
             for target in resource.fields.iter().filter_map(|f| f.target.as_ref()) {
                 let found = self.resources.iter().any(|r| {

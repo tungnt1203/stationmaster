@@ -12,6 +12,7 @@ export type Field = {
   readonly: boolean;
   sortable: boolean;
   searchable: boolean;
+  filterable: boolean;
   on_index: boolean;
 };
 

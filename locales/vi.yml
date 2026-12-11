@@ -24,7 +24,9 @@ login:
   expired: Phiên đăng nhập đã hết hạn
 list:
   search: Tìm kiếm
+  all: Tất cả
   empty: Không có dữ liệu.
+  no_match: Không có kết quả phù hợp.
   count: "%{count} mục"
   page: "Trang %{page}/%{total}"
   actions: Thao tác

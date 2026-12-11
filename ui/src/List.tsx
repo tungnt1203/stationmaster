@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { endpoint, type List as Page, request, type Resource, type Row } from './api';
+import Filters from './Filters';
 import { Value } from './fields';
 import { t } from './i18n';
 
@@ -14,11 +15,14 @@ export default function List({ resource, onError, related }: Props) {
   const [data, setData] = useState<Page>();
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState({ q: '', page: 1, sort: '', dir: 'asc' });
+  const [filters, setFilters] = useState<Record<string, string>>({});
   const [version, setVersion] = useState(0);
 
   // The foreign key would repeat the same record on every row.
   const columns = resource.fields.filter((f) => f.on_index && f.key !== related?.key);
   const searchable = resource.fields.some((f) => f.searchable);
+  const filterable = resource.fields.filter((f) => f.filterable && f.key !== related?.key);
+  const narrowed = query.q !== '' || Object.values(filters).some(Boolean);
   const base = `#/${resource.name}`;
 
   // Wait for a pause in typing before searching.
@@ -34,6 +38,9 @@ export default function List({ resource, onError, related }: Props) {
     // A slower, older response must not overwrite a newer one.
     let stale = false;
     const params = new URLSearchParams({ ...query, page: String(query.page) });
+    for (const [key, value] of Object.entries(filters)) {
+      if (value) params.set(`f.${key}`, value);
+    }
     request<Page>(`${related?.url ?? endpoint(resource)}?${params}`)
       .then((next) => {
         if (stale) return;
@@ -47,10 +54,15 @@ export default function List({ resource, onError, related }: Props) {
     return () => {
       stale = true;
     };
-  }, [query, version]);
+  }, [query, filters, version]);
 
   const sortBy = (key: string) =>
     setQuery((c) => ({ ...c, page: 1, sort: key, dir: c.sort === key && c.dir === 'asc' ? 'desc' : 'asc' }));
+
+  const filterBy = (key: string, value: string) => {
+    setFilters((c) => ({ ...c, [key]: value }));
+    setQuery((c) => ({ ...c, page: 1 }));
+  };
 
   const remove = (row: Row) => {
     if (!window.confirm(t('list.confirm_delete', { id: row.id }))) return;
@@ -73,16 +85,19 @@ export default function List({ resource, onError, related }: Props) {
       </div>
 
       <div className="card">
-        {searchable && (
-          <div className="border-b border-slate-200 p-3">
-            <input
-              className="input max-w-xs"
-              type="search"
-              aria-label={t('list.search')}
-              placeholder={`${t('list.search')}…`}
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
+        {(searchable || filterable.length > 0) && (
+          <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 p-3">
+            {searchable && (
+              <input
+                className="input max-w-xs"
+                type="search"
+                aria-label={t('list.search')}
+                placeholder={`${t('list.search')}…`}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            )}
+            <Filters resource={resource} fields={filterable} values={filters} onChange={filterBy} onError={onError} />
           </div>
         )}
         <div className="overflow-x-auto">
@@ -125,7 +140,7 @@ export default function List({ resource, onError, related }: Props) {
               {data?.rows.length === 0 && (
                 <tr>
                   <td colSpan={columns.length + 2} className="px-4 py-12 text-center text-slate-500">
-                    {t('list.empty')}
+                    {t(narrowed ? 'list.no_match' : 'list.empty')}
                   </td>
                 </tr>
               )}
