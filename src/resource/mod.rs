@@ -1,6 +1,7 @@
 //! What the panel manages. Nothing in here knows about HTTP.
 
 mod field;
+mod filter;
 pub(crate) mod relations;
 mod validation;
 
@@ -120,7 +121,7 @@ impl Resource {
             per_page: PER_PAGE,
             search,
             sort,
-            filter: None,
+            filters: Vec::new(),
         }
     }
 }

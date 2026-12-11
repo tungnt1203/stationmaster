@@ -19,8 +19,8 @@ pub(crate) struct Query {
     pub search: Option<(String, Vec<String>)>,
     /// Column and whether it's descending.
     pub sort: (String, bool),
-    /// Only rows where this column equals this value.
-    pub filter: Option<(String, i64)>,
+    /// Only rows where every one of these columns equals its value.
+    pub filters: Vec<(String, sea_orm::Value)>,
 }
 
 #[async_trait]
@@ -147,8 +147,8 @@ where
         query: Query,
     ) -> Result<(Vec<Value>, u64), DbErr> {
         let mut select = E::find();
-        if let Some((name, value)) = &query.filter {
-            select = select.filter(column::<E>(name)?.eq(*value));
+        for (name, value) in &query.filters {
+            select = select.filter(column::<E>(name)?.eq(value.clone()));
         }
         if let Some((text, columns)) = &query.search {
             // `%` and `_` mean themselves, not "anything".

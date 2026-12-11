@@ -54,6 +54,25 @@ mod products {
     impl ActiveModelBehavior for ActiveModel {}
 }
 
+mod flags {
+    use sea_orm::entity::prelude::*;
+    use serde::{Deserialize, Serialize};
+
+    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel, Serialize, Deserialize)]
+    #[sea_orm(table_name = "flags")]
+    pub struct Model {
+        #[sea_orm(primary_key)]
+        pub id: i64,
+        pub name: String,
+        pub active: bool,
+    }
+
+    #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
+    pub enum Relation {}
+
+    impl ActiveModelBehavior for ActiveModel {}
+}
+
 // Loco expects the secret to be base64.
 const SECRET: &str = "dGVzdHNlY3JldHRlc3RzZWNyZXQ=";
 const PRODUCTS: &str = "/admin/api/resources/products";
@@ -63,12 +82,11 @@ fn products_resource() -> Resource {
     Resource::new::<products::Entity, products::ActiveModel>("products", "Products")
         .field(Field::text("name").searchable().sortable())
         .field(Field::number("price").sortable())
-        .field(Field::select(
-            "status",
-            &[("draft", "Draft"), ("published", "Published")],
-        ))
+        .field(
+            Field::select("status", &[("draft", "Draft"), ("published", "Published")]).filterable(),
+        )
         .field(Field::textarea("description"))
-        .field(Field::belongs_to("category_id", "categories", "name"))
+        .field(Field::belongs_to("category_id", "categories", "name").filterable())
         .field(Field::datetime("created_at").label("Created"))
 }
 
@@ -580,8 +598,15 @@ async fn has_many_lists_only_the_rows_pointing_at_the_record() {
     assert_eq!(status, StatusCode::OK, "{list}");
     assert_eq!(list["total"], 2);
     assert_eq!(names(&list), ["C", "A"]);
-    // Search still applies, within those rows.
+    // Search and filters still apply, within those rows.
     assert_eq!(app.get(&format!("{url}?q=B")).await.1["total"], 0);
+    let drafts = app.get(&format!("{url}?f.status=draft")).await.1;
+    assert_eq!(names(&drafts), ["C", "A"]);
+    let published = app.get(&format!("{url}?f.status=published")).await.1;
+    assert_eq!(published["total"], 0);
+    // A filter can't widen the list to another record's rows.
+    let other = format!("{url}?f.category_id={}", keyboards["id"]);
+    assert_eq!(app.get(&other).await.1["total"], 0);
 
     assert_eq!(
         app.send("GET", &url, Some("guest"), None, None).await.0,
@@ -623,4 +648,91 @@ async fn search_treats_wildcards_as_text() {
         let (_, list) = app.get(&format!("{PRODUCTS}?q={query}")).await;
         assert_eq!(names(&list), [found], "{query}");
     }
+}
+
+#[tokio::test]
+async fn filters_combine_with_each_other_and_with_search() {
+    let app = App::new().await;
+    let (_, mice) = app.post(CATEGORIES, json!({ "name": "Mice" })).await;
+    for (name, status, category) in [
+        ("A", "draft", mice["id"].clone()),
+        ("B", "published", mice["id"].clone()),
+        ("C", "published", Value::Null),
+    ] {
+        let (status, row) = app
+            .post(
+                PRODUCTS,
+                json!({ "name": name, "price": 1, "status": status, "category_id": category }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{row}");
+    }
+    let category = format!("f.category_id={}", mice["id"]);
+    for (query, expected) in [
+        ("f.status=published".to_string(), vec!["C", "B"]),
+        (category.clone(), vec!["B", "A"]),
+        (format!("f.status=published&{category}"), vec!["B"]),
+        ("f.status=published&q=C".to_string(), vec!["C"]),
+        // "All" in the dropdown sends nothing.
+        ("f.status=".to_string(), vec!["C", "B", "A"]),
+    ] {
+        let (status, list) = app.get(&format!("{PRODUCTS}?{query}")).await;
+        assert_eq!(status, StatusCode::OK, "{query}: {list}");
+        assert_eq!(names(&list), expected, "{query}");
+        assert_eq!(list["total"], expected.len(), "{query}");
+    }
+}
+
+#[tokio::test]
+async fn a_filter_that_cannot_apply_is_an_error() {
+    let app = App::new().await;
+    // A value that isn't a choice, a field not marked filterable, no such field.
+    for (query, key) in [
+        ("f.status=gone", "status"),
+        ("f.category_id=abc", "category_id"),
+        ("f.price=1", "price"),
+        ("f.nope=1", "nope"),
+    ] {
+        let (status, body) = app.get(&format!("{PRODUCTS}?{query}")).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{query}");
+        assert!(body["errors"][key].is_string(), "{query}: {body}");
+    }
+}
+
+#[tokio::test]
+async fn filters_a_boolean_column() {
+    let ctx = context().await;
+    ctx.db
+        .execute(&Schema::new(DbBackend::Sqlite).create_table_from_entity(flags::Entity))
+        .await
+        .unwrap();
+    let resource = Resource::new::<flags::Entity, flags::ActiveModel>("flags", "Flags")
+        .field(Field::text("name"))
+        .field(Field::boolean("active").filterable());
+    let app = App {
+        router: Station::new("Test")
+            .resource(resource)
+            .authorize(|_, _| async { true })
+            .mount(Router::new(), &ctx)
+            .unwrap(),
+    };
+    let url = "/admin/api/resources/flags";
+    for (name, active) in [("on", true), ("off", false)] {
+        app.post(url, json!({ "name": name, "active": active }))
+            .await;
+    }
+    for (value, expected) in [("true", "on"), ("false", "off")] {
+        let (_, list) = app.get(&format!("{url}?f.active={value}")).await;
+        assert_eq!(names(&list), [expected]);
+    }
+}
+
+#[tokio::test]
+async fn refuses_to_filter_a_kind_that_cannot_be() {
+    let ctx = context().await;
+    let station = Station::new("Test").resource(
+        Resource::new::<categories::Entity, categories::ActiveModel>("categories", "C")
+            .field(Field::text("name").filterable()),
+    );
+    assert!(station.mount(Router::new(), &ctx).is_err());
 }

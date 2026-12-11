@@ -128,9 +128,9 @@ fn generate(
             searchable = true;
             format!("Field::text(\"{name}\"){extra}")
         } else if ty == "bool" {
-            format!("Field::boolean(\"{name}\")")
+            format!("Field::boolean(\"{name}\").filterable()")
         } else if let (true, Some((resource, display))) = (is_integer(ty), target(name)) {
-            format!("Field::belongs_to(\"{name}\", \"{resource}\", \"{display}\")")
+            format!("Field::belongs_to(\"{name}\", \"{resource}\", \"{display}\").filterable()")
         } else if is_integer(ty) || ty == "f32" || ty == "f64" {
             if name.ends_with("_id") {
                 notes.push(format!(
@@ -238,8 +238,8 @@ mod tests {
             r#"Field::text("name").searchable().sortable()"#,
             r#"Field::number("price").sortable()"#,
             r#"Field::textarea("description"))"#,
-            r#"Field::boolean("in_stock")"#,
-            r#"Field::belongs_to("category_id", "categories", "name")"#,
+            r#"Field::boolean("in_stock").filterable()"#,
+            r#"Field::belongs_to("category_id", "categories", "name").filterable()"#,
             r#"Field::datetime("created_at").sortable()"#,
         ] {
             assert!(out.code.contains(expected), "{expected}\n{}", out.code);

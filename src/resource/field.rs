@@ -42,6 +42,7 @@ pub struct Field {
     pub readonly: bool,
     pub sortable: bool,
     pub searchable: bool,
+    pub filterable: bool,
     pub on_index: bool,
 }
 
@@ -58,6 +59,7 @@ impl Field {
             readonly: false,
             sortable: false,
             searchable: false,
+            filterable: false,
             on_index: true,
         }
     }
@@ -152,6 +154,14 @@ impl Field {
     #[must_use]
     pub fn searchable(mut self) -> Self {
         self.searchable = true;
+        self
+    }
+
+    /// Let the list be narrowed to one value of this field. For `select`,
+    /// `boolean` and `belongs_to` fields.
+    #[must_use]
+    pub fn filterable(mut self) -> Self {
+        self.filterable = true;
         self
     }
 

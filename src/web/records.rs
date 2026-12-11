@@ -45,19 +45,19 @@ async fn checked(
 }
 
 pub(super) async fn list(
-    _: Admin,
+    Admin(lang): Admin,
     State(state): State<StationState>,
     Path(name): Path<String>,
     Query(params): Query<HashMap<String, String>>,
 ) -> Result<Json<Value>, Error> {
     let resource = resource(&state, &name)?;
-    let query = resource.query(&params);
+    let query = list_query(&lang, resource, &params)?;
     page_of(&state, resource, query).await
 }
 
 /// The rows of `child` that point at record `id` of `name`.
 pub(super) async fn related(
-    _: Admin,
+    Admin(lang): Admin,
     State(state): State<StationState>,
     Path((name, id, child, key)): Path<(String, i64, String, String)>,
     Query(params): Query<HashMap<String, String>>,
@@ -76,9 +76,22 @@ pub(super) async fn related(
         .await?
         .ok_or(Error::NotFound)?;
     let child = resource(&state, &child)?;
-    let mut query = child.query(&params);
-    query.filter = Some((key, id));
+    let mut query = list_query(&lang, child, &params)?;
+    query.filters.push((key, id.into()));
     page_of(&state, child, query).await
+}
+
+/// What a list page asks for: page, search, sorting and filters.
+fn list_query(
+    lang: &Lang,
+    resource: &Resource,
+    params: &HashMap<String, String>,
+) -> Result<crate::repo::Query, Error> {
+    let mut query = resource.query(params);
+    query.filters = resource
+        .filters(params, &lang.messages)
+        .map_err(Error::Invalid)?;
+    Ok(query)
 }
 
 async fn page_of(
