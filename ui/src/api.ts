@@ -58,7 +58,7 @@ export type Resource = {
   /** What the signed-in user may do besides reading. */
   can: { create: boolean; update: boolean; delete: boolean };
 };
-export type Meta = { title: string; resources: Resource[]; dashboard: boolean };
+export type Meta = { title: string; resources: Resource[]; dashboard: boolean; search: boolean };
 export type Bar = { label: string; value: number };
 export type Card = { key: string; label: string; error?: string; data?: { value?: unknown; bars?: Bar[] } };
 /** A record's primary key: a number, or a UUID as text. */

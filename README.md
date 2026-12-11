@@ -464,6 +464,22 @@ switch between page sizes.
 What a list is showing (search, filters, scope, sorting, page) is kept in its
 address, so it survives a reload and can be sent to someone else.
 
+## Search everything
+
+Press **⌘K** (**Ctrl K**) to search every resource that has a `searchable`
+field. Results are grouped by resource, a few of each, and typing a number also
+finds the record with that id.
+
+People only find what they could see anyway: their resources, their `rows`,
+their fields. Records are named by the resource's `title`, else by its first
+searchable field.
+
+To leave a resource out:
+
+```rust
+logs::resource().hide_from_global_search()
+```
+
 ## Menu
 
 Group resources under headings and give them an emoji:

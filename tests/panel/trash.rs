@@ -111,6 +111,11 @@ async fn deleting_moves_a_record_to_the_trash_and_back() {
     assert_eq!(total(&app, FOLDERS).await, 0);
     assert_eq!(total(&app, &format!("{FOLDERS}?q=Work")).await, 0);
     assert_eq!(total(&app, &trash).await, 1);
+    // Searching everything leaves the trash out too, even by id.
+    for typed in ["Work", "1"] {
+        let found = app.get(&format!("/admin/api/search?q={typed}")).await.1;
+        assert_eq!(found, json!([]), "{typed}");
+    }
     let (status, row) = app.get(&url).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(row["_trashed"], true);

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ApiError, type Meta, request, session } from './api';
 import Dashboard from './Dashboard';
 import Form from './Form';
+import GlobalSearch from './GlobalSearch';
 import LocaleSwitcher from './LocaleSwitcher';
 import { type Locale, setLocale, t } from './i18n';
 import List from './List';
@@ -99,6 +100,7 @@ export default function App() {
           </span>
           {meta.title}
         </a>
+        {meta.search && <GlobalSearch onError={onError} />}
         <Menu meta={meta} current={onDashboard ? undefined : resource?.name} />
         <div className="mt-4 flex flex-col items-start gap-2 md:mt-auto">
           <LocaleSwitcher />

@@ -133,8 +133,12 @@ pub(super) async fn meta(admin: Admin, State(state): State<StationState>) -> Jso
             break;
         }
     }
+    let search = readable
+        .iter()
+        .any(|r| r.global_search && r.fields.iter().any(|f| f.searchable));
     Json(json!({
         "title": state.station.title,
+        "search": search,
         "resources": resources,
         "dashboard": dashboard,
     }))

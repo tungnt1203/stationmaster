@@ -26,6 +26,10 @@ login:
   password: Mật khẩu
   failed: Email hoặc mật khẩu không đúng
   expired: Phiên đăng nhập đã hết hạn
+search:
+  open: Tìm kiếm
+  placeholder: Tìm trong tất cả…
+  more: "Xem thêm trong %{resource}…"
 list:
   search: Tìm kiếm
   all: Tất cả
