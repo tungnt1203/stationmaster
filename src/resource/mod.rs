@@ -2,6 +2,7 @@
 
 mod computed;
 mod custom_action;
+mod export;
 mod field;
 mod filter;
 mod many;
@@ -49,6 +50,8 @@ pub struct Resource {
     pub(crate) has_many: Vec<HasMany>,
     pub(crate) actions: Vec<CustomAction>,
     pub(crate) scopes: Vec<scope::Scope>,
+    /// Whether its list can be downloaded.
+    pub(crate) exportable: bool,
     /// `None` allows everything.
     rule: Option<permission::Rule>,
     pub(crate) repo: Arc<dyn Repo>,
@@ -83,6 +86,7 @@ impl Resource {
             has_many: Vec::new(),
             actions: Vec::new(),
             scopes: Vec::new(),
+            exportable: false,
             rule: None,
             repo: Arc::new(SeaRepo::<E, A>(PhantomData)),
         }

@@ -111,7 +111,8 @@ pub(crate) async fn add_labels(
         }
         ids.sort_unstable();
         ids.dedup();
-        let found = other.repo.pick(db, Some(ids), MAX_CHOICES).await?;
+        let wanted = ids.len() as u64;
+        let found = other.repo.pick(db, Some(ids), wanted).await?;
         let label = |id: i64| {
             let hit = found.iter().find(|o| o["id"].as_i64() == Some(id))?;
             Some(hit[&target.display].clone())

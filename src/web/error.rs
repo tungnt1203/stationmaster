@@ -32,6 +32,8 @@ pub(super) enum Error {
     InUseHidden,
     /// An action was asked to run on no records, or too many.
     BadSelection,
+    /// An export would hold more than this many rows.
+    TooManyRows(u64),
     /// A custom action returned this error.
     ActionFailed(String),
     /// The app's storage refused.
@@ -51,9 +53,10 @@ impl Error {
             Self::Unauthorized => StatusCode::UNAUTHORIZED,
             Self::Forbidden | Self::NotAllowed => StatusCode::FORBIDDEN,
             Self::NotFound => StatusCode::NOT_FOUND,
-            Self::Invalid(_) | Self::BadSelection | Self::ActionFailed(_) => {
-                StatusCode::UNPROCESSABLE_ENTITY
-            }
+            Self::Invalid(_)
+            | Self::BadSelection
+            | Self::TooManyRows(_)
+            | Self::ActionFailed(_) => StatusCode::UNPROCESSABLE_ENTITY,
             Self::InUse { .. } | Self::InUseHidden => StatusCode::CONFLICT,
             Self::Database(_) | Self::Storage(_) => StatusCode::INTERNAL_SERVER_ERROR,
         }
@@ -68,6 +71,9 @@ impl Error {
             Self::NotFound => text("errors.not_found"),
             Self::InUseHidden => text("errors.in_use_hidden"),
             Self::BadSelection => text("errors.bad_selection"),
+            Self::TooManyRows(max) => lang
+                .messages
+                .t("errors.too_many_rows", &[("max", &max.to_string())]),
             Self::ActionFailed(message) => message.clone(),
             Self::Database(_) => text("errors.database"),
             Self::Storage(_) => text("errors.storage"),

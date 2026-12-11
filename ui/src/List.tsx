@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import Actions from './Actions';
-import { endpoint, type List as Page, request, type Resource, type Row } from './api';
+import { download, endpoint, type List as Page, request, type Resource, type Row } from './api';
 import Filters from './Filters';
 import { Value } from './fields';
 import { t } from './i18n';
@@ -43,15 +43,20 @@ export default function List({ resource, onError, related }: Props) {
     return () => clearTimeout(timer);
   }, [search]);
 
+  /** What the list is showing, as the API's query parameters. */
+  const params = () => {
+    const all = new URLSearchParams({ ...query, page: String(query.page) });
+    for (const [key, value] of Object.entries(filters)) {
+      if (value) all.set(`f.${key}`, value);
+    }
+    if (scope) all.set('scope', scope);
+    return all;
+  };
+
   useEffect(() => {
     // A slower, older response must not overwrite a newer one.
     let stale = false;
-    const params = new URLSearchParams({ ...query, page: String(query.page) });
-    for (const [key, value] of Object.entries(filters)) {
-      if (value) params.set(`f.${key}`, value);
-    }
-    if (scope) params.set('scope', scope);
-    request<Page>(`${related?.url ?? endpoint(resource)}?${params}`)
+    request<Page>(`${related?.url ?? endpoint(resource)}?${params()}`)
       .then((next) => {
         if (stale) return;
         if (next.rows.length === 0 && next.page > 1) {
@@ -97,6 +102,10 @@ export default function List({ resource, onError, related }: Props) {
       .catch(onError);
   };
 
+  const exportCsv = () => {
+    download(`${endpoint(resource)}/export?${params()}`, `${resource.name}.csv`).catch(onError);
+  };
+
   return (
     <>
       <div className="mb-4 flex items-center justify-between gap-4">
@@ -105,7 +114,12 @@ export default function List({ resource, onError, related }: Props) {
         ) : (
           <>
             <h1 className="text-2xl font-semibold">{resource.label}</h1>
-            {resource.can.create && <a href={`${base}/new`} className="btn-primary">{t('actions.new')}</a>}
+            <div className="flex gap-2">
+              {resource.exportable && (
+                <button type="button" className="btn" onClick={exportCsv}>{t('actions.export')}</button>
+              )}
+              {resource.can.create && <a href={`${base}/new`} className="btn-primary">{t('actions.new')}</a>}
+            </div>
           </>
         )}
       </div>

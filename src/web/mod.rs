@@ -6,6 +6,7 @@ mod assets;
 mod auth;
 mod dashboard;
 mod error;
+mod export;
 mod files;
 mod locale;
 mod meta;
@@ -50,6 +51,7 @@ pub(crate) fn router(ctx: AppContext, station: Station) -> Router {
             get(records::list).post(records::create),
         )
         .route("/resources/{name}/options/{field}", get(records::options))
+        .route("/resources/{name}/export", get(export::csv))
         .route("/resources/{name}/actions/{key}", post(actions::run))
         .route(
             "/resources/{name}/uploads/{field}",

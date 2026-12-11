@@ -81,7 +81,7 @@ pub(super) async fn related(
 }
 
 /// What a list page asks for: page, search, sorting, filters and scope.
-fn list_query(
+pub(super) fn list_query(
     lang: &Lang,
     resource: &Resource,
     params: &HashMap<String, String>,
@@ -117,7 +117,7 @@ async fn page_of(
 }
 
 /// Cut a row down to what the resource shows, keeping its labels.
-fn present(resource: &Resource, mut row: Value) -> Value {
+pub(super) fn present(resource: &Resource, mut row: Value) -> Value {
     let labels = row.as_object_mut().and_then(|r| r.remove("_labels"));
     let mut shown = resource.present(row);
     if let Some(labels) = labels {
@@ -127,7 +127,7 @@ fn present(resource: &Resource, mut row: Value) -> Value {
 }
 
 /// Name what the rows' foreign keys point to, as far as this user may see.
-async fn add_labels(
+pub(super) async fn add_labels(
     admin: &Admin,
     state: &StationState,
     resource: &Resource,
