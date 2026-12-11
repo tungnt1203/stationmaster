@@ -6,6 +6,8 @@ use serde_json::{Map, Value};
 use crate::i18n::Messages;
 use crate::resource::{rich_text, Field, Kind, Resource};
 
+use super::constraints::Complaint;
+
 /// Most records a many-to-many field can hold.
 const MAX_LINKS: usize = 500;
 
@@ -61,7 +63,7 @@ impl Resource {
                             && !path.is_empty()
                             && !self.is_upload(&field.key, path) =>
                     {
-                        Err("errors.invalid".to_string())
+                        Err("errors.invalid".into())
                     }
                     _ => Ok(value),
                 });
@@ -69,9 +71,9 @@ impl Resource {
                 Ok(value) => {
                     clean.insert(field.key.clone(), value);
                 }
-                Err(key) => {
+                Err(complaint) => {
                     let label = messages.field_label(self, field);
-                    let message = messages.t(&key, &[("field", &label)]);
+                    let message = complaint.words(messages, &label);
                     errors.insert(field.key.clone(), message.into());
                 }
             }
@@ -117,9 +119,9 @@ pub(crate) fn validate_input(
             Ok(value) => {
                 clean.insert(field.key.clone(), value);
             }
-            Err(key) => {
+            Err(complaint) => {
                 let label = messages.field_label(resource, field);
-                let message = messages.t(&key, &[("field", &label)]);
+                let message = complaint.words(messages, &label);
                 errors.insert(field.key.clone(), message.into());
             }
         }
@@ -175,17 +177,17 @@ pub(in crate::resource) fn is_date(text: &str) -> bool {
 
 impl Field {
     /// Everything a submitted value goes through: conversion, the column's
-    /// limits, the app's own rules, then hashing. On failure, returns the
-    /// message or its key.
+    /// limits, the ready-made rules, the app's own, then hashing.
     fn accept(
         &self,
         value: Option<&Value>,
         nullable: bool,
         range: Option<(i128, i128)>,
-    ) -> Result<Value, String> {
+    ) -> Result<Value, Complaint> {
         let value = self.coerce(value, nullable)?;
         let value = fits(value, range)?;
         if !value.is_null() && value != "" {
+            self.constraints.check(&value)?;
             self.rules.check(&value)?;
         }
         Ok(self.hashed(value)?)

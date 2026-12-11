@@ -71,9 +71,12 @@ export default function Form({ resource, id, start, onError }: Props) {
         location.hash = parent ?? `${base}/${row.id}`;
       })
       .catch((e) => {
-        if (!(e instanceof ApiError && e.status === 422)) onError(e);
-        else if (Object.keys(e.fields).length > 0) setErrors(e.fields);
-        else setRefusal(e.message);
+        if (!(e instanceof ApiError && e.status === 422)) return onError(e);
+        const wrong = Object.entries(e.fields);
+        setErrors(e.fields);
+        // What isn't about an input on this form is said below it.
+        const unseen = wrong.filter(([key]) => !fields.some((f) => f.key === key));
+        setRefusal(wrong.length ? unseen.map(([, message]) => message).join(', ') : e.message);
       })
       .finally(() => setSaving(false));
   };

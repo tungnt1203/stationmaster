@@ -82,6 +82,13 @@ values:
 errors:
   required: "%{field} không được để trống"
   invalid: "%{field} không hợp lệ"
+  too_short: "%{field} phải có ít nhất %{count} ký tự"
+  too_long: "%{field} không được quá %{count} ký tự"
+  bad_format: "%{field} không đúng định dạng"
+  too_small: "%{field} phải từ %{min} trở lên"
+  too_big: "%{field} không được lớn hơn %{max}"
+  taken: "%{field} đã được dùng"
+  duplicate: "Không lưu được: đã có bản ghi giống thế này"
   missing_reference: "%{field} không tồn tại"
   in_use: "Không thể xoá: đang được dùng bởi %{count} mục trong \"%{resource}\""
   unauthorized: Bạn chưa đăng nhập
