@@ -49,6 +49,43 @@ pub(crate) async fn choices(
         .collect())
 }
 
+/// Put each row's linked ids under its many-to-many fields.
+pub(crate) async fn load_links(
+    db: &DatabaseConnection,
+    owner: &Resource,
+    rows: &mut [Value],
+) -> Result<(), DbErr> {
+    let ids: Vec<i64> = rows.iter().filter_map(|r| r["id"].as_i64()).collect();
+    if ids.is_empty() {
+        return Ok(());
+    }
+    for field in &owner.fields {
+        let Some(link) = &field.link else {
+            continue;
+        };
+        let pairs = link.0.of(db, &ids).await?;
+        for row in rows.iter_mut() {
+            let id = row["id"].as_i64();
+            let others: Vec<i64> = pairs
+                .iter()
+                .filter(|p| Some(p.0) == id)
+                .map(|p| p.1)
+                .collect();
+            row[&field.key] = others.into();
+        }
+    }
+    Ok(())
+}
+
+/// The ids a row holds in `field`: one for a foreign key, several for a
+/// many-to-many.
+fn ids_in(value: &Value) -> Vec<i64> {
+    match value {
+        Value::Array(items) => items.iter().filter_map(Value::as_i64).collect(),
+        other => other.as_i64().into_iter().collect(),
+    }
+}
+
 /// Give each row a `_labels` object naming what its foreign keys point to,
 /// leaving out targets in `hidden`.
 pub(crate) async fn add_labels(
@@ -68,17 +105,31 @@ pub(crate) async fn add_labels(
         let Some(other) = find(resources, &target.resource) else {
             continue;
         };
-        let ids: Vec<i64> = rows.iter().filter_map(|r| r[&field.key].as_i64()).collect();
+        let mut ids: Vec<i64> = rows.iter().flat_map(|r| ids_in(&r[&field.key])).collect();
         if ids.is_empty() {
             continue;
         }
+        ids.sort_unstable();
+        ids.dedup();
         let found = other.repo.pick(db, Some(ids), MAX_CHOICES).await?;
+        let label = |id: i64| {
+            let hit = found.iter().find(|o| o["id"].as_i64() == Some(id))?;
+            Some(hit[&target.display].clone())
+        };
         for row in rows.iter_mut() {
-            let Some(id) = row[&field.key].as_i64() else {
-                continue;
+            let value = &row[&field.key];
+            let named = if value.is_array() {
+                // One label per id, in the same order.
+                let labels = ids_in(value)
+                    .into_iter()
+                    .map(|id| label(id).unwrap_or_else(|| format!("#{id}").into()))
+                    .collect();
+                Some(Value::Array(labels))
+            } else {
+                value.as_i64().and_then(label)
             };
-            if let Some(hit) = found.iter().find(|o| o["id"].as_i64() == Some(id)) {
-                row["_labels"][&field.key] = hit[&target.display].clone();
+            if let Some(named) = named {
+                row["_labels"][&field.key] = named;
             }
         }
     }
@@ -95,15 +146,18 @@ pub(crate) async fn missing_references(
 ) -> Result<Map<String, Value>, DbErr> {
     let mut errors = Map::new();
     for field in &owner.fields {
-        let (Some(target), Some(id)) =
-            (&field.target, input.get(&field.key).and_then(Value::as_i64))
-        else {
+        let (Some(target), Some(value)) = (&field.target, input.get(&field.key)) else {
             continue;
         };
+        let ids = ids_in(value);
         let Some(other) = find(resources, &target.resource) else {
             continue;
         };
-        if other.repo.find(db, id).await?.is_none() {
+        if ids.is_empty() {
+            continue;
+        }
+        let wanted = ids.len();
+        if other.repo.pick(db, Some(ids), MAX_CHOICES).await?.len() < wanted {
             let label = messages.field_label(owner, field);
             let message = messages.t("errors.missing_reference", &[("field", &label)]);
             errors.insert(field.key.clone(), message.into());
@@ -123,7 +177,10 @@ pub(crate) async fn used_by<'a>(
     for other in resources {
         for field in &other.fields {
             if points_at(resources, field, target) {
-                let count = other.repo.count_where(db, &field.key, id).await?;
+                let count = match &field.link {
+                    Some(link) => link.0.count_to(db, id).await?,
+                    None => other.repo.count_where(db, &field.key, id).await?,
+                };
                 if count > 0 {
                     return Ok(Some((other, count)));
                 }
@@ -131,4 +188,22 @@ pub(crate) async fn used_by<'a>(
         }
     }
     Ok(None)
+}
+
+/// Remove the links a record holds, before it's deleted. Covers every resource
+/// that shares its table.
+pub(crate) async fn unlink(
+    db: &DatabaseConnection,
+    resources: &[Resource],
+    owner: &Resource,
+    id: i64,
+) -> Result<(), DbErr> {
+    let table = owner.repo.table();
+    let sharing = resources.iter().filter(|r| r.repo.table() == table);
+    for field in sharing.flat_map(|r| &r.fields) {
+        if let Some(link) = &field.link {
+            link.0.set(db, id, &[]).await?;
+        }
+    }
+    Ok(())
 }

@@ -11,7 +11,7 @@ use serde_json::{json, Map, Value};
 
 use super::{auth::Admin, error::Error, locale::Lang, StationState};
 use crate::{
-    resource::{relations, Write},
+    resource::{relations, Link, Write},
     Action, Resource,
 };
 
@@ -105,6 +105,7 @@ async fn page_of(
 ) -> Result<Json<Value>, Error> {
     let (page, per_page) = (query.page, query.per_page);
     let (mut rows, total) = resource.repo.list(&state.ctx.db, query).await?;
+    relations::load_links(&state.ctx.db, resource, &mut rows).await?;
     add_labels(admin, state, resource, &mut rows).await?;
     let rows: Vec<_> = rows.into_iter().map(|row| present(resource, row)).collect();
     Ok(Json(json!({
@@ -149,6 +150,7 @@ pub(super) async fn show(
         .find(&state.ctx.db, id)
         .await?
         .ok_or(Error::NotFound)?;
+    relations::load_links(&state.ctx.db, resource, std::slice::from_mut(&mut row)).await?;
     add_labels(&admin, &state, resource, std::slice::from_mut(&mut row)).await?;
     Ok(Json(present(resource, row)))
 }
@@ -160,9 +162,11 @@ pub(super) async fn create(
     Json(input): Input,
 ) -> Result<(StatusCode, Json<Value>), Error> {
     let resource = admin.resource(&state, &name, Action::Create).await?;
-    let input = checked(&state, &admin.lang, resource, &input, Write::Create).await?;
+    let mut input = checked(&state, &admin.lang, resource, &input, Write::Create).await?;
+    let links = take_links(resource, &mut input);
     let row = resource.repo.create(&state.ctx.db, input).await?;
-    Ok((StatusCode::CREATED, Json(resource.present(row))))
+    let row = save_links(&state, resource, row, links).await?;
+    Ok((StatusCode::CREATED, Json(row)))
 }
 
 /// `PUT`: the body describes the whole record.
@@ -194,15 +198,49 @@ async fn update(
     write: Write,
 ) -> Result<Json<Value>, Error> {
     let resource = admin.resource(state, name, Action::Update).await?;
-    let input = checked(state, &admin.lang, resource, input, write).await?;
+    let mut input = checked(state, &admin.lang, resource, input, write).await?;
+    let links = take_links(resource, &mut input);
     // A patch with nothing to change just returns the record.
     let row = if input.is_empty() {
         resource.repo.find(&state.ctx.db, id).await?
     } else {
         resource.repo.update(&state.ctx.db, id, input).await?
     };
-    row.map(|row| Json(resource.present(row)))
-        .ok_or(Error::NotFound)
+    let row = row.ok_or(Error::NotFound)?;
+    save_links(state, resource, row, links).await.map(Json)
+}
+
+/// Pull the many-to-many ids out of validated input: they aren't columns.
+fn take_links<'a>(
+    resource: &'a Resource,
+    input: &mut Map<String, Value>,
+) -> Vec<(&'a Link, Vec<i64>)> {
+    resource
+        .fields
+        .iter()
+        .filter_map(|field| {
+            let link = field.link.as_ref()?;
+            let value = input.remove(&field.key)?;
+            let ids = value.as_array()?.iter().filter_map(Value::as_i64).collect();
+            Some((link, ids))
+        })
+        .collect()
+}
+
+/// Write the links of a just-saved row, and return the row as it's shown.
+async fn save_links(
+    state: &StationState,
+    resource: &Resource,
+    mut row: Value,
+    links: Vec<(&Link, Vec<i64>)>,
+) -> Result<Value, Error> {
+    if let Some(id) = row["id"].as_i64() {
+        for (link, ids) in links {
+            link.0.set(&state.ctx.db, id, &ids).await?;
+        }
+    }
+    relations::load_links(&state.ctx.db, resource, std::slice::from_mut(&mut row)).await?;
+    Ok(resource.present(row))
 }
 
 pub(super) async fn remove(
@@ -223,6 +261,7 @@ pub(super) async fn remove(
             Error::InUseHidden
         });
     }
+    relations::unlink(&state.ctx.db, &state.station.resources, target, id).await?;
     if target.repo.delete(&state.ctx.db, id).await? {
         Ok(StatusCode::NO_CONTENT)
     } else {

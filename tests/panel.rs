@@ -97,6 +97,45 @@ mod accounts {
     impl ActiveModelBehavior for ActiveModel {}
 }
 
+/// A join table without an id, as `cargo loco generate model --link` makes.
+mod product_tags {
+    use sea_orm::entity::prelude::*;
+    use serde::{Deserialize, Serialize};
+
+    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel, Serialize, Deserialize)]
+    #[sea_orm(table_name = "product_tags")]
+    pub struct Model {
+        #[sea_orm(primary_key, auto_increment = false)]
+        pub product_id: i64,
+        #[sea_orm(primary_key, auto_increment = false)]
+        pub category_id: i64,
+    }
+
+    #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
+    pub enum Relation {}
+
+    impl ActiveModelBehavior for ActiveModel {}
+}
+
+mod documents {
+    use sea_orm::entity::prelude::*;
+    use serde::{Deserialize, Serialize};
+
+    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel, Serialize, Deserialize)]
+    #[sea_orm(table_name = "documents")]
+    pub struct Model {
+        #[sea_orm(primary_key)]
+        pub id: i64,
+        pub name: String,
+        pub attachment: Option<String>,
+    }
+
+    #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
+    pub enum Relation {}
+
+    impl ActiveModelBehavior for ActiveModel {}
+}
+
 // Loco expects the secret to be base64.
 const SECRET: &str = "dGVzdHNlY3JldHRlc3RzZWNyZXQ=";
 const PRODUCTS: &str = "/admin/api/resources/products";
@@ -1490,4 +1529,235 @@ async fn refuses_two_cards_with_one_key() {
     let card = || Card::value("a", "A", |_| async { Ok(1) });
     let station = Station::new("Test").card(card()).card(card());
     assert!(station.mount(Router::new(), &ctx).is_err());
+}
+
+fn tags_field(columns: (&str, &str)) -> Field {
+    Field::many_to_many::<product_tags::Entity, product_tags::ActiveModel>(
+        "tags",
+        "categories",
+        "name",
+        columns,
+    )
+}
+
+/// Products tagged with any number of categories.
+async fn tagged_app() -> App {
+    let ctx = context().await;
+    ctx.db
+        .execute(&Schema::new(DbBackend::Sqlite).create_table_from_entity(product_tags::Entity))
+        .await
+        .unwrap();
+    let router = Station::new("Test")
+        .resource(products_resource().field(tags_field(("product_id", "category_id"))))
+        .resource(categories_resource())
+        .authorize(|_, _| async { true })
+        .mount(Router::new(), &ctx)
+        .unwrap();
+    App { router }
+}
+
+async fn category(app: &App, name: &str) -> i64 {
+    let (status, row) = app.post(CATEGORIES, json!({ "name": name })).await;
+    assert_eq!(status, StatusCode::CREATED, "{row}");
+    row["id"].as_i64().unwrap()
+}
+
+#[tokio::test]
+async fn many_to_many_links_are_saved_named_and_replaced() {
+    let app = tagged_app().await;
+    let (red, new) = (category(&app, "Red").await, category(&app, "New").await);
+
+    let (status, created) = app
+        .post(
+            PRODUCTS,
+            json!({ "name": "Mouse", "price": 1, "status": "draft", "tags": [new, red.to_string(), red] }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    assert_eq!(created["tags"], json!([red, new]));
+    let url = format!("{PRODUCTS}/{}", created["id"]);
+    let shown = app.get(&url).await.1;
+    assert_eq!(shown["_labels"]["tags"], json!(["Red", "New"]));
+    assert_eq!(
+        app.get(PRODUCTS).await.1["rows"][0]["tags"],
+        json!([red, new])
+    );
+
+    // A patch without `tags` leaves them; with it, replaces them.
+    let (_, row) = app.patch(&url, json!({ "price": 2 })).await;
+    assert_eq!(row["tags"], json!([red, new]));
+    let (status, row) = app.patch(&url, json!({ "tags": [new] })).await;
+    assert_eq!(status, StatusCode::OK, "{row}");
+    assert_eq!(row["tags"], json!([new]));
+    let (_, row) = app.patch(&url, json!({ "tags": [] })).await;
+    assert_eq!(row["tags"], json!([]));
+}
+
+#[tokio::test]
+async fn many_to_many_refuses_what_does_not_exist_and_protects_what_is_linked() {
+    let app = tagged_app().await;
+    let red = category(&app, "Red").await;
+    let product =
+        |tags: Value| json!({ "name": "Mouse", "price": 1, "status": "draft", "tags": tags });
+
+    for tags in [json!([red, 999]), json!("red"), json!(["x"])] {
+        let (status, body) = app.post(PRODUCTS, product(tags.clone())).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{tags}");
+        assert!(body["errors"]["tags"].is_string(), "{body}");
+    }
+    assert_eq!(app.get(PRODUCTS).await.1["total"], 0);
+
+    let (_, created) = app.post(PRODUCTS, product(json!([red]))).await;
+    let category_url = format!("{CATEGORIES}/{red}");
+    assert_eq!(app.delete(&category_url).await.0, StatusCode::CONFLICT);
+    // Deleting the product takes its links with it.
+    let url = format!("{PRODUCTS}/{}", created["id"]);
+    assert_eq!(app.delete(&url).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(app.delete(&category_url).await.0, StatusCode::NO_CONTENT);
+}
+
+#[tokio::test]
+async fn refuses_a_wrong_many_to_many() {
+    let ctx = context().await;
+    for field in [
+        tags_field(("product_id", "nope")),
+        tags_field(("product_id", "category_id")).sortable(),
+        tags_field(("product_id", "category_id")).filterable(),
+    ] {
+        let station = Station::new("Test")
+            .resource(products_resource().field(field))
+            .resource(categories_resource());
+        assert!(station.mount(Router::new(), &ctx).is_err());
+    }
+}
+
+const DOCUMENTS: &str = "/admin/api/resources/documents";
+
+/// Documents with a file, kept in memory. `staff` may only read.
+async fn documents_app() -> App {
+    let mut ctx = context().await;
+    ctx.storage = loco_rs::storage::Storage::single(loco_rs::storage::drivers::mem::new()).into();
+    ctx.db
+        .execute(&Schema::new(DbBackend::Sqlite).create_table_from_entity(documents::Entity))
+        .await
+        .unwrap();
+    let resource = Resource::new::<documents::Entity, documents::ActiveModel>("documents", "Docs")
+        .field(Field::text("name"))
+        .field(Field::file("attachment"))
+        .authorize(|_, pid, action| async move { pid == "admin" || action == Action::Read });
+    let router = Station::new("Test")
+        .resource(resource)
+        .authorize(|_, _| async { true })
+        .mount(Router::new(), &ctx)
+        .unwrap();
+    App { router }
+}
+
+impl App {
+    /// Send raw bytes, and get raw bytes and headers back.
+    async fn raw(
+        &self,
+        method: &str,
+        url: &str,
+        user: &str,
+        body: Vec<u8>,
+    ) -> (StatusCode, axum::http::HeaderMap, Vec<u8>) {
+        let token = JWT::new(SECRET)
+            .generate_token(3600, user.to_string(), serde_json::Map::new())
+            .unwrap();
+        let request = Request::builder()
+            .method(method)
+            .uri(url)
+            .header("authorization", format!("Bearer {token}"))
+            .body(Body::from(body))
+            .unwrap();
+        let response = self.router.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let headers = response.headers().clone();
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        (status, headers, bytes.to_vec())
+    }
+
+    async fn upload(&self, filename: &str, content: &[u8]) -> String {
+        let url = format!("{DOCUMENTS}/uploads/attachment?filename={filename}");
+        let (status, _, body) = self.raw("POST", &url, "admin", content.to_vec()).await;
+        assert_eq!(status, StatusCode::CREATED);
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        body["path"].as_str().unwrap().to_string()
+    }
+}
+
+#[tokio::test]
+async fn a_file_is_uploaded_saved_and_downloaded_as_an_attachment() {
+    let app = documents_app().await;
+    // Bigger than axum's usual limit.
+    let content = vec![7u8; 3 * 1024 * 1024];
+    let path = app.upload("..%2F..%2Fmy%20page.html", &content).await;
+    assert!(path.starts_with("stationmaster/documents/attachment/"));
+    assert!(path.ends_with("/my_page.html"), "{path}");
+
+    let (status, row) = app
+        .post(DOCUMENTS, json!({ "name": "A", "attachment": path }))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{row}");
+    let url = format!("{DOCUMENTS}/{}", row["id"]);
+    let file = format!("{url}/files/attachment");
+
+    // Readers may download it.
+    let (status, headers, body) = app.raw("GET", &file, "staff", Vec::new()).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, content);
+    assert_eq!(headers["content-type"], "application/octet-stream");
+    assert_eq!(headers["x-content-type-options"], "nosniff");
+    assert_eq!(
+        headers["content-disposition"],
+        "attachment; filename*=UTF-8''my_page.html"
+    );
+
+    // A replace that doesn't mention the file keeps it; null removes it.
+    let (_, kept) = app.put(&url, json!({ "name": "B" })).await;
+    assert_eq!(kept["attachment"], path.as_str());
+    let (_, cleared) = app
+        .put(&url, json!({ "name": "B", "attachment": null }))
+        .await;
+    assert_eq!(cleared["attachment"], Value::Null);
+    assert_eq!(app.get(&file).await.0, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn a_record_cannot_point_at_some_other_file() {
+    let app = documents_app().await;
+    for path in [
+        "secrets.env",
+        "/etc/passwd",
+        "stationmaster/documents/attachment/../../../secrets.env",
+        "stationmaster/documents/attachment/a/../secret",
+        "stationmaster/documents/attachment/a/b/c",
+        "stationmaster/other/attachment/abc/file",
+    ] {
+        let (status, body) = app
+            .post(DOCUMENTS, json!({ "name": "A", "attachment": path }))
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{path}: {body}");
+    }
+}
+
+#[tokio::test]
+async fn uploading_needs_permission_to_write_and_a_file_field() {
+    let app = documents_app().await;
+    let url = format!("{DOCUMENTS}/uploads/attachment?filename=a");
+    assert_eq!(
+        app.raw("POST", &url, "staff", vec![1]).await.0,
+        StatusCode::FORBIDDEN
+    );
+    let wrong = format!("{DOCUMENTS}/uploads/name?filename=a");
+    assert_eq!(
+        app.raw("POST", &wrong, "admin", vec![1]).await.0,
+        StatusCode::NOT_FOUND
+    );
+    let too_big = vec![0u8; 10 * 1024 * 1024 + 1];
+    assert_eq!(
+        app.raw("POST", &url, "admin", too_big).await.0,
+        StatusCode::PAYLOAD_TOO_LARGE
+    );
 }

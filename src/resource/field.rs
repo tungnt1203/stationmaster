@@ -1,7 +1,7 @@
 use serde::Serialize;
 use serde_json::Value;
 
-use super::{computed::Computer, password::Hasher, rules::Rules};
+use super::{computed::Computer, many::Link, password::Hasher, rules::Rules};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -18,6 +18,8 @@ pub enum Kind {
     Email,
     Password,
     Json,
+    ManyToMany,
+    File,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -66,6 +68,8 @@ pub struct Field {
     pub(crate) hasher: Option<Hasher>,
     #[serde(skip)]
     pub(crate) rules: Rules,
+    #[serde(skip)]
+    pub(crate) link: Option<Link>,
 }
 
 impl Field {
@@ -91,6 +95,7 @@ impl Field {
             compute: None,
             hasher: None,
             rules: Rules::default(),
+            link: None,
         }
     }
 
@@ -254,6 +259,11 @@ impl Field {
     pub fn default(mut self, value: impl Into<Value>) -> Self {
         self.default = Some(value.into());
         self
+    }
+
+    /// Whether the resource's own table has a column for it.
+    pub(crate) fn stored(&self) -> bool {
+        !matches!(self.kind, Kind::Computed | Kind::ManyToMany)
     }
 
     /// Whether a submitted value may be saved.

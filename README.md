@@ -114,6 +114,49 @@ Pages call a record `Products #12` unless you name a column for it:
 products::resource().title("name")
 ```
 
+## Many-to-many
+
+Tie a record to any number of others through a join table, such as one made by
+`cargo loco generate model --link`:
+
+```rust
+use crate::models::_entities::product_tags;
+
+Field::many_to_many::<product_tags::Entity, product_tags::ActiveModel>(
+    "tags",                       // a name for the field
+    "tags",                       // the other resource
+    "name",                       // its column to show
+    ("product_id", "tag_id"),     // this record's key, then the other's
+)
+```
+
+The form shows a checkbox per record. A linked record can't be deleted; deleting
+the one that declares the field removes its links.
+
+## Files
+
+```rust
+Field::file("attachment") // a text column, holding the file's path
+```
+
+Files go to your app's [Loco storage](https://loco.rs/docs/the-app/storage/),
+which does nothing until you set it up in `impl Hooks for App`:
+
+```rust
+use loco_rs::storage::{self, Storage};
+
+async fn after_context(ctx: AppContext) -> Result<AppContext> {
+    let store = storage::drivers::local::new_with_prefix("uploads")?;
+    Ok(ctx
+        .into_builder()
+        .storage(Storage::single(store).into())
+        .build())
+}
+```
+
+Uploads are limited to 10 MB and always download rather than open in the
+browser. Replacing or deleting a record leaves the old file in storage.
+
 ## Menu
 
 Group resources under headings and give them an emoji:
@@ -283,10 +326,6 @@ resources:
 
 Anything not translated shows the label written in code, and missing messages
 fall back to English.
-
-## Not yet
-
-File uploads, many-to-many.
 
 ## Tests
 

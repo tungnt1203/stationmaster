@@ -4,11 +4,13 @@ mod computed;
 mod custom_action;
 mod field;
 mod filter;
+mod many;
 mod password;
 mod permission;
 pub(crate) mod relations;
 mod rules;
 mod scope;
+mod upload;
 mod validation;
 
 use std::{collections::HashMap, marker::PhantomData, str::FromStr, sync::Arc};
@@ -20,8 +22,10 @@ use crate::repo::{Query, Repo, SeaRepo};
 
 pub use custom_action::CustomAction;
 pub use field::{Choice, Field, Kind, Target};
+pub(crate) use many::Link;
 pub use permission::Action;
 pub(crate) use relations::HasMany;
+pub(crate) use upload::safe_name;
 pub(crate) use validation::{validate_input, Write};
 
 const PER_PAGE: u64 = 20;

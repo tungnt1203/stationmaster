@@ -89,8 +89,9 @@ impl Station {
     /// field is sortable or searchable, a password is sortable or searchable,
     /// a JSON field is searchable, a `belongs_to` field names a resource that
     /// isn't registered, a `has_many` has no matching `belongs_to`, two
-    /// actions, scopes or cards share a key, an action asks for a `belongs_to`
-    /// or computed field, or the title isn't a column that may be shown.
+    /// actions, scopes or cards share a key, a many-to-many names a column its
+    /// join table doesn't have, an action asks for a relation, file or
+    /// computed field, or the title isn't a column that may be shown.
     pub fn mount(mut self, router: axum::Router, ctx: &AppContext) -> Result<axum::Router> {
         self.check_declarations()?;
         for locale in &self.locales {
@@ -117,7 +118,7 @@ impl Station {
                     resource.name
                 )));
             }
-            let stored = resource.fields.iter().filter(|f| f.kind != Kind::Computed);
+            let stored = resource.fields.iter().filter(|f| f.stored());
             let columns = std::iter::once("id").chain(stored.map(|f| &*f.key));
             for column in columns {
                 if resource.repo.nullable(column).is_none() {
@@ -142,7 +143,7 @@ impl Station {
                 if let Some(field) = action
                     .fields
                     .iter()
-                    .find(|f| matches!(f.kind, Kind::BelongsTo | Kind::Computed))
+                    .find(|f| f.target.is_some() || matches!(f.kind, Kind::Computed | Kind::File))
                 {
                     return Err(Error::Message(format!(
                         "admin resource `{}`: action `{}` can't ask for field `{}`, \
@@ -162,6 +163,16 @@ impl Station {
                         resource.name
                     )));
                 }
+            }
+            if let Some(field) = resource.fields.iter().find(|f| {
+                f.link.as_ref().is_some_and(|l| !l.0.has_columns())
+                    || (f.kind == Kind::ManyToMany && (f.sortable || f.searchable))
+            }) {
+                return Err(Error::Message(format!(
+                    "admin resource `{}`: many-to-many `{}` names a column its join table \
+                     doesn't have, or is sortable or searchable",
+                    resource.name, field.key
+                )));
             }
             // Searching or sorting a password would give away its hash.
             if let Some(field) = resource.fields.iter().find(|f| {
@@ -212,7 +223,9 @@ impl Station {
             for many in &resource.has_many {
                 let matched = relations::find(&self.resources, &many.resource).is_some_and(|r| {
                     r.fields.iter().any(|f| {
-                        f.key == many.key && relations::points_at(&self.resources, f, resource)
+                        f.key == many.key
+                            && f.kind == Kind::BelongsTo
+                            && relations::points_at(&self.resources, f, resource)
                     })
                 });
                 if !matched {

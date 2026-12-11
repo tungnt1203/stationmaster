@@ -185,7 +185,7 @@ export default function List({ resource, onError, related }: Props) {
                   </td>
                   {columns.map((f) => (
                     <td key={f.key} className="max-w-xs truncate px-4 py-3">
-                      <Value field={f} row={row} />
+                      <Value field={f} row={row} recordUrl={endpoint(resource, row.id)} />
                     </td>
                   ))}
                   <td className="whitespace-nowrap px-4 py-3 text-right text-slate-500">

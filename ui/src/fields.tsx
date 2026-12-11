@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
-import { type Choice, type Field, request, type Row } from './api';
+import { type Choice, download, type Field, fileName, request, type Row, upload } from './api';
 import { locale, t } from './i18n';
 
 /** How a stored value reads in the table and on the detail page. */
-export function Value({ field, row }: { field: Field; row: Row }) {
+export function Value({ field, row, recordUrl }: { field: Field; row: Row; recordUrl: string }) {
   const value = row[field.key];
-  if (value === null || value === undefined || value === '') {
+  if (value === null || value === undefined || value === '' || (Array.isArray(value) && value.length === 0)) {
     return <span className="text-slate-400">—</span>;
   }
   switch (field.kind) {
@@ -29,6 +29,36 @@ export function Value({ field, row }: { field: Field; row: Row }) {
           {row._labels?.[field.key] ?? `#${value}`}
         </a>
       );
+    case 'file': {
+      const name = fileName(String(value));
+      return (
+        <button
+          type="button"
+          className="cursor-pointer text-indigo-600 hover:underline"
+          onClick={() => download(`${recordUrl}/files/${field.key}`, name).catch((e) => window.alert(e.message))}
+        >
+          {name}
+        </button>
+      );
+    }
+    case 'many_to_many': {
+      const names = row._labels?.[field.key];
+      return (
+        <span className="flex flex-wrap gap-1">
+          {(value as number[]).map((id, i) => {
+            const chip = 'rounded-full bg-slate-100 px-2 py-0.5 text-xs';
+            const name = Array.isArray(names) ? names[i] : `#${id}`;
+            return field.target ? (
+              <a key={id} href={`#/${field.target.resource}/${id}`} className={`${chip} text-indigo-600 hover:underline`}>
+                {name}
+              </a>
+            ) : (
+              <span key={id} className={chip}>{name}</span>
+            );
+          })}
+        </span>
+      );
+    }
     case 'textarea':
       return <span className="whitespace-pre-wrap">{String(value)}</span>;
     case 'date':
@@ -49,8 +79,48 @@ type InputProps = {
   onChange: (value: unknown) => void;
   /** Where a `belongs_to` field loads its choices from. */
   choicesUrl: string;
+  /** Where a `file` field sends its file. */
+  uploadUrl: string;
+  /** Told when an upload starts and ends, so the form can wait for it. */
+  onBusy?: (busy: boolean) => void;
   onError: (e: unknown) => void;
 };
+
+function FileInput({ field, value, onChange, uploadUrl, onBusy, onError }: InputProps) {
+  const [uploading, setUploading] = useState(false);
+  const path = typeof value === 'string' ? value : '';
+
+  const pick = (file: File) => {
+    setUploading(true);
+    onBusy?.(true);
+    upload(uploadUrl, file)
+      .then(onChange)
+      .catch(onError)
+      .finally(() => {
+        setUploading(false);
+        onBusy?.(false);
+      });
+  };
+
+  return (
+    <div className="flex flex-wrap items-center gap-3 py-1 text-sm">
+      {path && <span className="font-medium">{fileName(path)}</span>}
+      <input
+        id={field.key}
+        type="file"
+        className="text-slate-500 file:mr-3 file:cursor-pointer file:rounded-md file:border file:border-slate-300 file:bg-white file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-slate-700 hover:file:bg-slate-50"
+        disabled={uploading}
+        onChange={(e) => e.target.files?.[0] && pick(e.target.files[0])}
+      />
+      {uploading && <span className="text-slate-400">{t('form.uploading')}</span>}
+      {path && !field.required && (
+        <button type="button" className="cursor-pointer text-red-600 hover:underline" onClick={() => onChange(null)}>
+          {t('form.remove_file')}
+        </button>
+      )}
+    </div>
+  );
+}
 
 function BelongsTo({ field, value, onChange, choicesUrl, onError }: InputProps) {
   const [choices, setChoices] = useState<Choice[]>();
@@ -81,6 +151,37 @@ function BelongsTo({ field, value, onChange, choicesUrl, onError }: InputProps) 
   );
 }
 
+/** One checkbox per record that can be linked. */
+function ManyToMany({ field, value, onChange, choicesUrl, onError }: InputProps) {
+  const [choices, setChoices] = useState<Choice[]>();
+
+  useEffect(() => {
+    request<Choice[]>(choicesUrl).then(setChoices).catch(onError);
+  }, [choicesUrl]);
+
+  const chosen = Array.isArray(value) ? (value as number[]) : [];
+  if (!choices) return <p className="py-2 text-sm text-slate-400">{t('app.loading')}</p>;
+  // Keep saved links that aren't in the list, so saving doesn't drop them.
+  const missing = chosen.filter((id) => !choices.some((c) => c.id === id));
+  const all = [...missing.map((id) => ({ id, label: `#${id}` })), ...choices];
+  if (all.length === 0) return <p className="py-2 text-sm text-slate-400">{t('list.empty')}</p>;
+  return (
+    <fieldset id={field.key} className="max-h-48 space-y-1 overflow-y-auto rounded-md border border-slate-300 bg-white p-3 text-sm">
+      {all.map((c) => (
+        <label key={c.id} className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            className="size-4 accent-indigo-600"
+            checked={chosen.includes(c.id)}
+            onChange={(e) => onChange(e.target.checked ? [...chosen, c.id] : chosen.filter((id) => id !== c.id))}
+          />
+          {c.label}
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
 export function Input(props: InputProps) {
   const { field, value, onChange } = props;
   const common = {
@@ -93,6 +194,10 @@ export function Input(props: InputProps) {
   switch (field.kind) {
     case 'belongs_to':
       return <BelongsTo {...props} />;
+    case 'many_to_many':
+      return <ManyToMany {...props} />;
+    case 'file':
+      return <FileInput {...props} />;
     case 'textarea':
       return <textarea {...common} rows={5} value={text} onChange={(e) => onChange(e.target.value)} />;
     case 'json':

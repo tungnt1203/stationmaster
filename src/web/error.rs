@@ -34,6 +34,8 @@ pub(super) enum Error {
     BadSelection,
     /// A custom action returned this error.
     ActionFailed(String),
+    /// The app's storage refused.
+    Storage(String),
     Database(DbErr),
 }
 
@@ -53,7 +55,7 @@ impl Error {
                 StatusCode::UNPROCESSABLE_ENTITY
             }
             Self::InUse { .. } | Self::InUseHidden => StatusCode::CONFLICT,
-            Self::Database(_) => StatusCode::INTERNAL_SERVER_ERROR,
+            Self::Database(_) | Self::Storage(_) => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
 
@@ -68,6 +70,7 @@ impl Error {
             Self::BadSelection => text("errors.bad_selection"),
             Self::ActionFailed(message) => message.clone(),
             Self::Database(_) => text("errors.database"),
+            Self::Storage(_) => text("errors.storage"),
             Self::InUse { by, count } => lang.messages.t(
                 "errors.in_use",
                 &[
@@ -104,6 +107,9 @@ pub(super) async fn translate(
     let Some(error) = response.extensions_mut().remove::<Arc<Error>>() else {
         return response;
     };
+    if let Error::Storage(err) = &*error {
+        tracing::error!(target: "loco_rs::stationmaster", error = %err, "admin panel storage error");
+    }
     if let Error::Database(err) = &*error {
         // Logged under `loco_rs` because Loco's default filter hides other
         // crates.

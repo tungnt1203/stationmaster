@@ -34,7 +34,9 @@ fn parser(kind: Kind) -> Option<Parser> {
         | Kind::Date
         | Kind::Email
         | Kind::Password
-        | Kind::Json => None,
+        | Kind::Json
+        | Kind::ManyToMany
+        | Kind::File => None,
     }
 }
 

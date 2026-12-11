@@ -1,0 +1,76 @@
+//! File fields. The column holds the file's path in the app's storage.
+
+use super::{Field, Kind, Resource};
+
+impl Field {
+    /// A file kept in the app's Loco storage. The column holds its path.
+    ///
+    /// ```ignore
+    /// Field::file("attachment")
+    /// ```
+    pub fn file(key: &str) -> Self {
+        Self::new(key, Kind::File)
+    }
+}
+
+impl Resource {
+    /// Where uploads for `field` go. Only paths under here can be saved in
+    /// it, so nobody can point a record at some other file and download it.
+    pub(crate) fn upload_folder(&self, field: &str) -> String {
+        format!("stationmaster/{}/{field}/", self.repo.table())
+    }
+
+    /// Whether `path` has the shape of one this panel made for `field`:
+    /// the folder, then one directory, then the file's name.
+    pub(crate) fn is_upload(&self, field: &str, path: &str) -> bool {
+        path.strip_prefix(&self.upload_folder(field))
+            .and_then(|rest| rest.split_once('/'))
+            .is_some_and(|(id, name)| {
+                !id.is_empty()
+                    && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                    && safe_name(name) == name
+            })
+    }
+}
+
+/// A file name that can't climb out of its folder or upset a file system.
+pub(crate) fn safe_name(name: &str) -> String {
+    let base = name.rsplit(['/', '\\']).next().unwrap_or_default();
+    let cleaned: String = base
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || matches!(c, '.' | '-' | '_') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    // Keep the end, where the extension is.
+    let skip = cleaned.chars().count().saturating_sub(80);
+    let short: String = cleaned.chars().skip(skip).collect();
+    let short = short.trim_start_matches('.');
+    if short.is_empty() {
+        "file".to_string()
+    } else {
+        short.to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn makes_file_names_safe() {
+        assert_eq!(safe_name("report.pdf"), "report.pdf");
+        assert_eq!(safe_name("../../etc/passwd"), "passwd");
+        assert_eq!(safe_name("C:\\temp\\a b.txt"), "a_b.txt");
+        assert_eq!(safe_name(".."), "file");
+        assert_eq!(safe_name(".env"), "env");
+        assert_eq!(safe_name("ảnh.png"), "ảnh.png");
+        let long = format!("{}.png", "a".repeat(200));
+        assert_eq!(safe_name(&long).len(), 80);
+        assert!(safe_name(&long).ends_with(".png"));
+    }
+}

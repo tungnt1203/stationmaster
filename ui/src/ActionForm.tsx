@@ -53,6 +53,7 @@ export default function ActionForm({ action, running, onRun, onCancel, onError }
             value={values[f.key]}
             onChange={(v) => setValues((c) => ({ ...c, [f.key]: v }))}
             choicesUrl=""
+            uploadUrl=""
             onError={onError}
           />
           {f.help && <p className="mt-1 text-slate-500">{f.help}</p>}
