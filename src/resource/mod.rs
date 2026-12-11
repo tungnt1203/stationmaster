@@ -11,6 +11,7 @@ mod many;
 mod password;
 mod permission;
 pub(crate) mod relations;
+pub(crate) mod rich_text;
 mod rules;
 mod scope;
 mod section;

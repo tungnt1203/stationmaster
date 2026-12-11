@@ -2348,3 +2348,112 @@ async fn refuses_a_history_table_without_its_columns() {
     let station = Station::new("Test").history::<categories::Entity, categories::ActiveModel>();
     assert!(station.mount(Router::new(), &ctx).is_err());
 }
+
+/// Documents whose `attachment` column holds formatted text.
+async fn rich_documents() -> (App, AppContext) {
+    let ctx = context().await;
+    for table in [
+        Schema::new(DbBackend::Sqlite).create_table_from_entity(documents::Entity),
+        Schema::new(DbBackend::Sqlite).create_table_from_entity(admin_changes::Entity),
+    ] {
+        ctx.db.execute(&table).await.unwrap();
+    }
+    let resource = Resource::new::<documents::Entity, documents::ActiveModel>("documents", "Docs")
+        .field(Field::text("name"))
+        .field(Field::rich_text("attachment").label("Body").required())
+        .exportable();
+    let router = Station::new("Test")
+        .resource(resource)
+        .history::<admin_changes::Entity, admin_changes::ActiveModel>()
+        .authorize(|_, _| async { true })
+        .mount(Router::new(), &ctx)
+        .unwrap();
+    (App { router }, ctx)
+}
+
+async fn stored_body(ctx: &AppContext, id: i64) -> String {
+    use sea_orm::EntityTrait;
+    let row = documents::Entity::find_by_id(id)
+        .one(&ctx.db)
+        .await
+        .unwrap();
+    row.unwrap().attachment.unwrap()
+}
+
+#[tokio::test]
+async fn formatted_text_is_cleaned_before_it_is_saved() {
+    let (app, ctx) = rich_documents().await;
+    let (status, row) = app
+        .post(
+            DOCUMENTS,
+            json!({ "name": "A", "attachment": "<div onclick=\"x()\">Hi <strong>you</strong></div><script>x()</script>" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{row}");
+    let clean = "<div>Hi <strong>you</strong></div>";
+    assert_eq!(row["attachment"], clean);
+    assert_eq!(stored_body(&ctx, row["id"].as_i64().unwrap()).await, clean);
+
+    // Markup around nothing is blank.
+    for empty in ["", "<div><br></div>", "<script>x()</script>"] {
+        let (status, body) = app
+            .post(DOCUMENTS, json!({ "name": "A", "attachment": empty }))
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{empty}: {body}");
+    }
+}
+
+#[tokio::test]
+async fn formatted_text_written_elsewhere_is_cleaned_before_it_is_shown() {
+    let (app, ctx) = rich_documents().await;
+    ctx.db
+        .execute_unprepared(
+            "INSERT INTO documents (name, attachment) VALUES \
+             ('A', '<p>ok</p><img src=x onerror=alert(1)>')",
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        app.get(&format!("{DOCUMENTS}/1")).await.1["attachment"],
+        "<p>ok</p>"
+    );
+    assert_eq!(
+        app.get(DOCUMENTS).await.1["rows"][0]["attachment"],
+        "<p>ok</p>"
+    );
+}
+
+#[tokio::test]
+async fn formatted_text_is_plain_in_the_export_and_the_history() {
+    let (app, _) = rich_documents().await;
+    let (_, row) = app
+        .post(
+            DOCUMENTS,
+            json!({ "name": "A", "attachment": "<div>one</div>" }),
+        )
+        .await;
+    let url = format!("{DOCUMENTS}/{}", row["id"]);
+    app.patch(
+        &url,
+        json!({ "attachment": "<h1>Two</h1><div>a &amp; b</div>" }),
+    )
+    .await;
+
+    let history = app.get(&format!("{url}/history")).await.1;
+    assert_eq!(
+        history[0]["changes"]["attachment"],
+        json!(["one", "Two\na & b"])
+    );
+    let csv = page(&app, &format!("{DOCUMENTS}/export")).await.1;
+    assert!(csv.contains("\"Two\na & b\""), "{csv}");
+    assert!(!csv.contains('<'), "{csv}");
+
+    // The same words, formatted differently: only that it changed.
+    app.patch(
+        &url,
+        json!({ "attachment": "<h1>Two</h1><div><em>a &amp; b</em></div>" }),
+    )
+    .await;
+    let history = app.get(&format!("{url}/history")).await.1;
+    assert_eq!(history[0]["changes"], json!({ "attachment": null }));
+}

@@ -7,7 +7,7 @@ use axum::{
 use serde_json::{json, Map, Value};
 
 use super::{auth::Admin, error::Error, StationState};
-use crate::{history, Action, Field, Kind, Resource};
+use crate::{history, resource::rich_text, Action, Field, Kind, Resource};
 
 /// Note that `admin` did `action` to a record, if the app keeps a history.
 ///
@@ -39,6 +39,39 @@ pub(super) async fn record(
 /// shows it, or it's a password, whose change comes without its values.
 fn listed(field: &Field) -> bool {
     field.on_show || field.kind == Kind::Password
+}
+
+/// A stored change as it may be shown.
+fn readable(resource: &Resource, key: &str, change: &Value) -> Value {
+    let is = |kind| {
+        resource
+            .fields
+            .iter()
+            .any(|f| f.key == key && f.kind == kind)
+    };
+    // A column another resource shows as text may be this one's password.
+    if is(Kind::Password) {
+        return Value::Null;
+    }
+    match change {
+        // Formatted text is compared by its words. When only the formatting
+        // changed, two identical lines would say nothing.
+        Value::Array(sides) if is(Kind::RichText) => {
+            let words: Vec<Value> = sides
+                .iter()
+                .map(|side| match side {
+                    Value::String(html) => rich_text::plain_text(html).into(),
+                    other => other.clone(),
+                })
+                .collect();
+            if words.windows(2).all(|pair| pair[0] == pair[1]) {
+                Value::Null
+            } else {
+                words.into()
+            }
+        }
+        _ => change.clone(),
+    }
 }
 
 /// What has happened to one record, newest first.
@@ -79,16 +112,7 @@ pub(super) async fn show(
                 .into_iter()
                 .flatten()
                 .filter(|(key, _)| resource.fields.iter().any(|f| &f.key == *key && listed(f)))
-                .map(|(key, change)| {
-                    // A column another resource shows as text may be this
-                    // one's password.
-                    let secret = resource
-                        .fields
-                        .iter()
-                        .any(|f| &f.key == key && f.kind == Kind::Password);
-                    let change = if secret { Value::Null } else { change.clone() };
-                    (key.clone(), change)
-                })
+                .map(|(key, change)| (key.clone(), readable(resource, key, change)))
                 .collect();
             let pid = row["user_pid"].as_str().unwrap_or_default();
             json!({

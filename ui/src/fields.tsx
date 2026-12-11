@@ -1,8 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { type Choice, download, type Field, fileName, request, type Row, upload } from './api';
 import Custom, { componentFor } from './Custom';
 import { locale, t } from './i18n';
 import Picture, { imageType } from './Picture';
+
+// The editor is bigger than the rest of the panel: fetch it only when needed.
+const RichEditor = lazy(() => import('./RichEditor'));
+
+/** The words of some HTML. Parsing this way runs nothing. */
+export const textOf = (html: string) =>
+  new DOMParser().parseFromString(html.replace(/<(br|\/div|\/p|\/li|\/h\d)>/g, '$& '), 'text/html').body.textContent ?? '';
 
 type ValueProps = {
   field: Field;
@@ -79,6 +86,13 @@ export function Value({ field, row, recordUrl, large }: ValueProps) {
         </span>
       );
     }
+    case 'rich_text':
+      // The server has already cleaned it.
+      return large ? (
+        <div className="rich-text" dangerouslySetInnerHTML={{ __html: String(value) }} />
+      ) : (
+        <>{textOf(String(value))}</>
+      );
     case 'textarea':
       return <span className="whitespace-pre-wrap">{String(value)}</span>;
     case 'date':
@@ -243,6 +257,12 @@ function BuiltIn(props: InputProps) {
       return <ManyToMany {...props} />;
     case 'file':
       return <FileInput {...props} />;
+    case 'rich_text':
+      return (
+        <Suspense fallback={<p className="py-2 text-sm text-slate-400">{t('app.loading')}</p>}>
+          <RichEditor id={field.key} value={text} onChange={onChange} />
+        </Suspense>
+      );
     case 'textarea':
       return <textarea {...common} rows={5} value={text} onChange={(e) => onChange(e.target.value)} />;
     case 'json':

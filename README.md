@@ -63,8 +63,8 @@ async fn after_routes(router: axum::Router, ctx: &AppContext) -> Result<axum::Ro
 
 ## Fields
 
-`text`, `textarea`, `number`, `boolean`, `select`, `date`, `datetime`
-(read-only), `email`, `json`, `password` and `belongs_to`:
+`text`, `textarea`, `rich_text`, `number`, `boolean`, `select`, `date`,
+`datetime` (read-only), `email`, `json`, `password` and `belongs_to`:
 
 ```rust
 Field::belongs_to("category_id", "categories", "name")
@@ -283,6 +283,25 @@ Each record's page then lists its last 50 events: created, edited (with the old
 and new values), or an action run on it. A password is only noted as changed.
 Only what's done through the panel is recorded, and deleting a record keeps its
 rows in the table, though there's no page left to show them.
+
+## Rich text
+
+```rust
+Field::rich_text("body") // a text column, holding HTML
+```
+
+The form gets an editor with headings, bold, italic, strikethrough, links,
+quotes, code and lists. The record's page shows the result; the list, CSV export
+and history show its words.
+
+The server keeps only that formatting, both when saving and when reading, so a
+script can't hide in the column even if something else wrote it. Links must be
+`http`, `https` or `mailto`, and open in a new tab. Saving a record through the
+panel therefore drops any other markup the column held, such as tables or
+images. Pictures can't be inserted yet.
+
+If your own pages print this column, clean it there too: other code may write to
+it.
 
 ## Menu
 

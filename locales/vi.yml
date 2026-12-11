@@ -54,6 +54,22 @@ history:
   delete: đã xoá
   action: "đã chạy “%{action}”"
   changed: đã đổi
+editor:
+  bold: In đậm
+  italic: In nghiêng
+  strike: Gạch ngang
+  link: Chèn liên kết
+  unlink: Bỏ liên kết
+  heading1: Tiêu đề
+  quote: Trích dẫn
+  code: Mã
+  bullets: Danh sách chấm
+  numbers: Danh sách số
+  outdent: Giảm thụt lề
+  indent: Tăng thụt lề
+  undo: Hoàn tác
+  redo: Làm lại
+  urlPlaceholder: Nhập địa chỉ liên kết…
 values:
   true_label: Có
   false_label: Không
