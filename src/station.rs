@@ -77,9 +77,10 @@ impl Station {
     ///
     /// Fails if two resources share a name, a field names a column its table
     /// doesn't have, a field is `filterable` but its kind can't be, a computed
-    /// field is sortable or searchable, a `belongs_to` field names a resource
-    /// that isn't registered, a `has_many` has no matching `belongs_to`, or
-    /// two actions share a key.
+    /// field is sortable or searchable, a password is sortable or searchable,
+    /// a JSON field is searchable, a `belongs_to` field names a resource that
+    /// isn't registered, a `has_many` has no matching `belongs_to`, or two
+    /// actions share a key.
     pub fn mount(mut self, router: axum::Router, ctx: &AppContext) -> Result<axum::Router> {
         self.check_declarations()?;
         for locale in &self.locales {
@@ -117,6 +118,16 @@ impl Station {
                 return Err(Error::Message(format!(
                     "admin resource `{}`: computed field `{}` can't be sortable or searchable, \
                      the database doesn't have it",
+                    resource.name, field.key
+                )));
+            }
+            // Searching or sorting a password would give away its hash.
+            if let Some(field) = resource.fields.iter().find(|f| {
+                (f.kind == Kind::Password && (f.sortable || f.searchable))
+                    || (f.kind == Kind::Json && f.searchable)
+            }) {
+                return Err(Error::Message(format!(
+                    "admin resource `{}`: field `{}` can't be searched or sorted that way",
                     resource.name, field.key
                 )));
             }

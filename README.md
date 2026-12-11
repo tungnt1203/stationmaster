@@ -63,18 +63,37 @@ async fn after_routes(router: axum::Router, ctx: &AppContext) -> Result<axum::Ro
 
 ## Fields
 
-`text`, `textarea`, `number`, `boolean`, `select`, `datetime` (read-only),
-`belongs_to`:
+`text`, `textarea`, `number`, `boolean`, `select`, `date`, `datetime`
+(read-only), `email`, `json`, `password` and `belongs_to`:
 
 ```rust
 Field::belongs_to("category_id", "categories", "name")
+```
+
+A password needs the function that hashes it. The stored value is never sent to
+the browser, and leaving the input blank keeps it:
+
+```rust
+Field::password("password", |plain| {
+    loco_rs::hash::hash_password(plain).map_err(|e| e.to_string())
+})
 ```
 
 The target must also be a registered resource. The panel refuses to delete a
 row that another resource still points to.
 
 Modifiers: `label`, `required`, `optional`, `readonly`, `sortable`,
-`searchable`, `filterable`, `hide_on_index`.
+`searchable`, `filterable`, `hide_on_index`, `hide_on_show`, `hide_on_form`,
+`help`, `placeholder`, `default`:
+
+```rust
+Field::text("sku").placeholder("ABC-123").help("Printed on the box")
+Field::boolean("active").default(true)
+```
+
+A field hidden from the form is never written by the panel, apart from its
+default on new records. Translate hints under `resources.products.help.sku` and
+`resources.products.placeholders.sku`.
 
 Labels come from column names (`category_id` reads "Category"). Fields on
 `NOT NULL` columns are required unless marked `optional`; checkboxes never are.

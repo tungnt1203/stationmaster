@@ -4,6 +4,7 @@ mod computed;
 mod custom_action;
 mod field;
 mod filter;
+mod password;
 mod permission;
 pub(crate) mod relations;
 mod validation;
@@ -19,6 +20,7 @@ pub use custom_action::CustomAction;
 pub use field::{Choice, Field, Kind, Target};
 pub use permission::Action;
 pub(crate) use relations::HasMany;
+pub(crate) use validation::Write;
 
 const PER_PAGE: u64 = 20;
 /// Keeps the row offset within what the database can take.

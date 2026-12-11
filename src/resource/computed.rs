@@ -41,12 +41,12 @@ impl Field {
 
 impl Resource {
     /// What leaves the server for a record: its `id`, the declared columns and
-    /// the computed fields. Nothing else, so an undeclared column such as a
-    /// password hash stays private.
+    /// the computed fields. Nothing else, so undeclared columns stay private,
+    /// and so do passwords.
     pub(crate) fn present(&self, record: Value) -> Value {
         let mut shown = Map::new();
         shown.insert("id".to_string(), record["id"].clone());
-        for field in &self.fields {
+        for field in self.fields.iter().filter(|f| f.kind != Kind::Password) {
             let value = match &field.compute {
                 Some(Computer(compute)) => compute(&record),
                 None => record[&field.key].clone(),
