@@ -31,6 +31,7 @@ list is done.
 - Per-resource permissions
 - Limit which rows each user sees
 - Search as you type in `belongs_to` and many-to-many
+- "New" on a `has_many` list, with the parent filled in
 - Translations
 - Generators
 
@@ -38,11 +39,10 @@ list is done.
 
 In order. The reasons are in [docs/avo-comparison.md](docs/avo-comparison.md).
 
-1. "New" on a `has_many` list, with the parent filled in
-2. Hooks before and after saving, knowing the signed-in user
-3. Hide or lock fields per user
-4. Default sort and page size
-5. UUID primary keys
-6. Your own pages
-7. Search across resources
-8. More field types
+1. Hooks before and after saving, knowing the signed-in user
+2. Hide or lock fields per user
+3. Default sort and page size
+4. UUID primary keys
+5. Your own pages
+6. Search across resources
+7. More field types

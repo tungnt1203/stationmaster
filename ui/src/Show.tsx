@@ -73,7 +73,7 @@ export default function Show({ resource, resources, id, onError }: Props) {
               <section key={`${name}.${key}`} className="mt-8">
                 <List
                   resource={child}
-                  related={{ url: `${endpoint(resource, id)}/has_many/${name}/${key}`, key }}
+                  related={{ url: `${endpoint(resource, id)}/has_many/${name}/${key}`, key, from: resource.name, id }}
                   onError={onError}
                 />
               </section>

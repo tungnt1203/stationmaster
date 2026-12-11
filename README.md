@@ -110,6 +110,9 @@ To list those rows on the target's own page, add `has_many` to it:
 .has_many("products", "category_id")
 ```
 
+That list has a **New** button, which opens the form with this record already
+chosen, as long as the field is on the form.
+
 ## Record titles
 
 Pages call a record `Products #12` unless you name a column for it:

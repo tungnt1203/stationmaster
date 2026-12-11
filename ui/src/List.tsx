@@ -11,7 +11,7 @@ type Props = {
   resource: Resource;
   onError: (e: unknown) => void;
   /** Set when listing the rows that point at a record, on that record's page. */
-  related?: { url: string; key: string };
+  related?: { url: string; key: string; from: string; id: string };
 };
 
 export default function List({ resource, onError, related }: Props) {
@@ -30,6 +30,13 @@ export default function List({ resource, onError, related }: Props) {
   const filterable = resource.fields.filter((f) => f.filterable && f.key !== related?.key);
   const narrowed = scope !== '' || query.q !== '' || Object.values(filters).some(Boolean);
   const base = `#/${resource.name}`;
+  // A new related record needs the form to take the foreign key.
+  const canAdd =
+    resource.can.create &&
+    (!related || resource.fields.some((f) => f.key === related.key && f.on_form && !f.readonly));
+  const newPage = related
+    ? `${base}/new?${new URLSearchParams({ [related.key]: related.id, from: related.from })}`
+    : `${base}/new`;
   const selectable = resource.actions.length > 0;
   const pageIds = data?.rows.map((r) => r.id) ?? [];
   const allSelected = pageIds.length > 0 && pageIds.every((id) => selected.includes(id));
@@ -119,16 +126,14 @@ export default function List({ resource, onError, related }: Props) {
         {related ? (
           <h2 className="text-lg font-semibold">{resource.label}</h2>
         ) : (
-          <>
-            <h1 className="text-2xl font-semibold">{resource.label}</h1>
-            <div className="flex gap-2">
-              {resource.exportable && (
-                <button type="button" className="btn" onClick={exportCsv}>{t('actions.export')}</button>
-              )}
-              {resource.can.create && <a href={`${base}/new`} className="btn-primary">{t('actions.new')}</a>}
-            </div>
-          </>
+          <h1 className="text-2xl font-semibold">{resource.label}</h1>
         )}
+        <div className="flex gap-2">
+          {!related && resource.exportable && (
+            <button type="button" className="btn" onClick={exportCsv}>{t('actions.export')}</button>
+          )}
+          {canAdd && <a href={newPage} className="btn-primary">{t('actions.new')}</a>}
+        </div>
       </div>
 
       <Notice message={notice} />
