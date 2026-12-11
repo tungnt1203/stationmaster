@@ -26,7 +26,15 @@ fn parser(kind: Kind) -> Option<Parser> {
         }),
         Kind::Boolean => Some(|_, text| text.parse::<bool>().ok().map(Value::from)),
         Kind::BelongsTo => Some(|_, text| text.parse::<i64>().ok().map(Value::from)),
-        Kind::Text | Kind::Textarea | Kind::Number | Kind::Datetime | Kind::Computed => None,
+        Kind::Text
+        | Kind::Textarea
+        | Kind::Number
+        | Kind::Datetime
+        | Kind::Computed
+        | Kind::Date
+        | Kind::Email
+        | Kind::Password
+        | Kind::Json => None,
     }
 }
 

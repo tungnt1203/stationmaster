@@ -48,7 +48,7 @@ export default function Show({ resource, resources, id, onError }: Props) {
       <Notice message={notice} />
       {row && (
         <dl className="card divide-y divide-slate-100">
-          {resource.fields.map((f) => (
+          {resource.fields.filter((f) => f.on_show).map((f) => (
             <div key={f.key} className="gap-4 px-6 py-4 text-sm sm:grid sm:grid-cols-4">
               <dt className="font-medium text-slate-500">{f.label}</dt>
               <dd className="sm:col-span-3"><Value field={f} row={row} /></dd>

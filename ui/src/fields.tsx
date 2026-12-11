@@ -31,6 +31,13 @@ export function Value({ field, row }: { field: Field; row: Row }) {
       );
     case 'textarea':
       return <span className="whitespace-pre-wrap">{String(value)}</span>;
+    case 'date':
+      // Without a time, `new Date` would read it as UTC and may show the day before.
+      return <>{new Date(`${value}T00:00:00`).toLocaleDateString(locale())}</>;
+    case 'email':
+      return <a href={`mailto:${value}`} className="text-indigo-600 hover:underline">{String(value)}</a>;
+    case 'json':
+      return <pre className="overflow-x-auto text-xs">{JSON.stringify(value, null, 2)}</pre>;
     default:
       return <>{String(value)}</>;
   }
@@ -76,13 +83,29 @@ function BelongsTo({ field, value, onChange, choicesUrl, onError }: InputProps) 
 
 export function Input(props: InputProps) {
   const { field, value, onChange } = props;
-  const common = { id: field.key, name: field.key, className: 'input' };
+  const common = {
+    id: field.key,
+    name: field.key,
+    className: 'input',
+    placeholder: field.placeholder ?? undefined,
+  };
   const text = String(value ?? '');
   switch (field.kind) {
     case 'belongs_to':
       return <BelongsTo {...props} />;
     case 'textarea':
       return <textarea {...common} rows={5} value={text} onChange={(e) => onChange(e.target.value)} />;
+    case 'json':
+      return (
+        <textarea {...common} className="input font-mono" rows={8} spellCheck={false} value={text} onChange={(e) => onChange(e.target.value)} />
+      );
+    case 'date':
+    case 'email':
+      return <input {...common} type={field.kind} value={text} onChange={(e) => onChange(e.target.value)} />;
+    case 'password':
+      return (
+        <input {...common} type="password" autoComplete="new-password" value={text} onChange={(e) => onChange(e.target.value)} />
+      );
     case 'boolean':
       return (
         <input
