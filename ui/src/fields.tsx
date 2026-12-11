@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { type Choice, download, type Field, fileName, request, type Row, upload } from './api';
+import Custom, { componentFor } from './Custom';
 import { locale, t } from './i18n';
 import Picture, { imageType } from './Picture';
 
@@ -16,6 +17,10 @@ export function Value({ field, row, recordUrl, large }: ValueProps) {
   const value = row[field.key];
   if (value === null || value === undefined || value === '' || (Array.isArray(value) && value.length === 0)) {
     return <span className="text-slate-400">—</span>;
+  }
+  const show = componentFor(field)?.show;
+  if (show) {
+    return <Custom redraw={row} draw={(el) => show(el, value, { field, record: row })} fallback={String(value)} />;
   }
   switch (field.kind) {
     case 'number':
@@ -207,6 +212,22 @@ function ManyToMany({ field, value, onChange, choicesUrl, onError }: InputProps)
 }
 
 export function Input(props: InputProps) {
+  const { field, value, onChange } = props;
+  const edit = componentFor(field)?.edit;
+  // Drawn once, so call whatever `onChange` is current by then.
+  const latest = useRef(onChange);
+  latest.current = onChange;
+  if (!edit) return <BuiltIn {...props} />;
+  return (
+    <Custom
+      redraw={field.key}
+      draw={(el) => edit(el, value, (v) => latest.current(v), { field })}
+      fallback={<BuiltIn {...props} />}
+    />
+  );
+}
+
+function BuiltIn(props: InputProps) {
   const { field, value, onChange } = props;
   const common = {
     id: field.key,

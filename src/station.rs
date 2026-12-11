@@ -20,6 +20,8 @@ pub struct Station {
     pub(crate) translations: HashMap<String, Arc<i18n::Messages>>,
     pub(crate) resources: Vec<Resource>,
     pub(crate) cards: Vec<Card>,
+    /// The app's own JavaScript.
+    pub(crate) scripts: Vec<String>,
     pub(crate) authorize: Authorize,
 }
 
@@ -31,6 +33,7 @@ impl Station {
             translations: HashMap::new(),
             resources: Vec::new(),
             cards: Vec::new(),
+            scripts: Vec::new(),
             authorize: Box::new(|_, _| Box::pin(async { false })),
         }
     }
@@ -71,6 +74,19 @@ impl Station {
         self
     }
 
+    /// Run your own JavaScript in the panel, before it draws anything. Use it
+    /// to register what [`Field::component`](crate::Field::component) names.
+    /// It's served to anyone, so keep secrets out of it.
+    ///
+    /// ```ignore
+    /// .script(include_str!("admin.js"))
+    /// ```
+    #[must_use]
+    pub fn script(mut self, javascript: &str) -> Self {
+        self.scripts.push(javascript.to_string());
+        self
+    }
+
     /// Decide who may use the panel, given the signed-in user's `pid`.
     #[must_use]
     pub fn authorize<F, Fut>(mut self, check: F) -> Self
@@ -91,7 +107,8 @@ impl Station {
     /// isn't registered, a `has_many` has no matching `belongs_to`, two
     /// actions, scopes, panels, tabs or cards share a key, a many-to-many names a column its
     /// join table doesn't have, an action asks for a relation, file or
-    /// computed field, or the title isn't a column that may be shown.
+    /// computed field, a field names a component but there's no script, or the
+    /// title isn't a column that may be shown.
     pub fn mount(mut self, router: axum::Router, ctx: &AppContext) -> Result<axum::Router> {
         self.check_declarations()?;
         for locale in &self.locales {
@@ -181,6 +198,19 @@ impl Station {
             }) {
                 return Err(Error::Message(format!(
                     "admin resource `{}`: field `{}` can't be searched or sorted that way",
+                    resource.name, field.key
+                )));
+            }
+            let actions = resource.actions.iter().flat_map(|a| &a.fields);
+            if let Some(field) = resource
+                .fields
+                .iter()
+                .chain(actions)
+                .find(|f| f.component.is_some() && self.scripts.is_empty())
+            {
+                return Err(Error::Message(format!(
+                    "admin resource `{}`: field `{}` names a component, but no script is \
+                     added with `Station::script`",
                     resource.name, field.key
                 )));
             }

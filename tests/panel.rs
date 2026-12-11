@@ -1867,3 +1867,47 @@ async fn refuses_two_sections_with_one_name() {
     let station = Station::new("Test").resource(grouped_categories().tab("Basics", []));
     assert!(station.mount(Router::new(), &ctx).is_err());
 }
+
+async fn page(app: &App, url: &str) -> (StatusCode, String) {
+    let (status, _, body) = app.raw("GET", url, "admin", Vec::new()).await;
+    (status, String::from_utf8(body).unwrap())
+}
+
+#[tokio::test]
+async fn a_field_can_be_drawn_by_the_apps_script() {
+    let ctx = context().await;
+    let router = Station::new("Test")
+        .resource(
+            Resource::new::<categories::Entity, categories::ActiveModel>("categories", "C")
+                .field(Field::text("name").component("shout")),
+        )
+        .script("stationmaster.field('shout', {})")
+        .authorize(|_, _| async { true })
+        .mount(Router::new(), &ctx)
+        .unwrap();
+    let app = App { router };
+
+    let meta = app.get("/admin/api/meta").await.1;
+    assert_eq!(meta["resources"][0]["fields"][0]["component"], "shout");
+    let (status, script) = page(&app, "/admin/custom.js").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(script.starts_with("window.stationmaster"), "{script}");
+    assert!(script.contains("stationmaster.field('shout', {})"));
+    // Loaded ahead of the panel's own script.
+    let html = page(&app, "/admin").await.1;
+    let custom = html.find("/admin/custom.js").unwrap();
+    assert!(custom < html.find("/admin/static/js/").unwrap(), "{html}");
+}
+
+#[tokio::test]
+async fn without_a_script_the_page_loads_none_and_components_are_refused() {
+    let app = app_with(products_resource()).await;
+    assert!(!page(&app, "/admin").await.1.contains("custom.js"));
+
+    let ctx = context().await;
+    let station = Station::new("Test").resource(
+        Resource::new::<categories::Entity, categories::ActiveModel>("categories", "C")
+            .field(Field::text("name").component("shout")),
+    );
+    assert!(station.mount(Router::new(), &ctx).is_err());
+}

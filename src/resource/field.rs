@@ -72,6 +72,8 @@ pub struct Field {
     pub(crate) link: Option<Link>,
     /// Which of the resource's panels or tabs it's in.
     pub(crate) section: Option<usize>,
+    /// Set by [`Field::component`].
+    pub(crate) component: Option<String>,
 }
 
 impl Field {
@@ -99,6 +101,7 @@ impl Field {
             rules: Rules::default(),
             link: None,
             section: None,
+            component: None,
         }
     }
 
@@ -261,6 +264,21 @@ impl Field {
     #[must_use]
     pub fn default(mut self, value: impl Into<Value>) -> Self {
         self.default = Some(value.into());
+        self
+    }
+
+    /// Draw it with your own JavaScript, registered under this name with
+    /// `stationmaster.field(name, { show, edit })` in a [`Station::script`].
+    /// The field's kind still decides what may be saved.
+    ///
+    /// ```ignore
+    /// Field::number("rating").component("stars")
+    /// ```
+    ///
+    /// [`Station::script`]: crate::Station::script
+    #[must_use]
+    pub fn component(mut self, name: &str) -> Self {
+        self.component = Some(name.to_string());
         self
     }
 

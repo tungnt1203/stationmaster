@@ -21,6 +21,8 @@ export type Field = {
   default: unknown;
   /** Index into the resource's sections. */
   section: number | null;
+  /** Drawn by the app's own script, registered under this name. */
+  component: string | null;
 };
 
 export type HasMany = { resource: string; key: string };
