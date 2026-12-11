@@ -89,7 +89,7 @@ impl Station {
     /// field is sortable or searchable, a password is sortable or searchable,
     /// a JSON field is searchable, a `belongs_to` field names a resource that
     /// isn't registered, a `has_many` has no matching `belongs_to`, two
-    /// actions, scopes or cards share a key, a many-to-many names a column its
+    /// actions, scopes, panels, tabs or cards share a key, a many-to-many names a column its
     /// join table doesn't have, an action asks for a relation, file or
     /// computed field, or the title isn't a column that may be shown.
     pub fn mount(mut self, router: axum::Router, ctx: &AppContext) -> Result<axum::Router> {
@@ -182,6 +182,17 @@ impl Station {
                 return Err(Error::Message(format!(
                     "admin resource `{}`: field `{}` can't be searched or sorted that way",
                     resource.name, field.key
+                )));
+            }
+            let mut sections = HashSet::new();
+            if let Some(section) = resource
+                .sections
+                .iter()
+                .find(|s| !sections.insert(&s.label))
+            {
+                return Err(Error::Message(format!(
+                    "admin resource `{}`: panel or tab `{}` is added twice",
+                    resource.name, section.label
                 )));
             }
             let mut scopes = HashSet::new();

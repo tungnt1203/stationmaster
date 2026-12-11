@@ -1823,3 +1823,47 @@ async fn a_file_the_panel_did_not_upload_is_left_alone() {
     assert_eq!(app.delete(&url).await.0, StatusCode::NO_CONTENT);
     assert!(in_storage(&ctx, path).await);
 }
+
+fn grouped_categories() -> Resource {
+    Resource::new::<categories::Entity, categories::ActiveModel>("categories", "Categories")
+        .panel("Basics", [Field::text("name")])
+}
+
+#[tokio::test]
+async fn panels_and_tabs_group_fields() {
+    let resource = Resource::new::<documents::Entity, documents::ActiveModel>("documents", "Docs")
+        .panel("Basics", [Field::text("name")])
+        .tab("Files", [Field::file("attachment")]);
+    let ctx = context().await;
+    ctx.db
+        .execute(&Schema::new(DbBackend::Sqlite).create_table_from_entity(documents::Entity))
+        .await
+        .unwrap();
+    let router = Station::new("Test")
+        .resource(resource)
+        .authorize(|_, _| async { true })
+        .mount(Router::new(), &ctx)
+        .unwrap();
+    let app = App { router };
+
+    let meta = app.get("/admin/api/meta").await.1;
+    let docs = &meta["resources"][0];
+    assert_eq!(
+        docs["sections"],
+        json!([{ "label": "Basics", "tab": false }, { "label": "Files", "tab": true }])
+    );
+    assert_eq!(docs["fields"][0]["section"], 0);
+    assert_eq!(docs["fields"][1]["section"], 1);
+    // A grouped field behaves like any other: `name` is NOT NULL.
+    assert_eq!(docs["fields"][0]["required"], true);
+    let (status, body) = app.post(DOCUMENTS, json!({})).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(body["errors"]["name"].is_string(), "{body}");
+}
+
+#[tokio::test]
+async fn refuses_two_sections_with_one_name() {
+    let ctx = context().await;
+    let station = Station::new("Test").resource(grouped_categories().tab("Basics", []));
+    assert!(station.mount(Router::new(), &ctx).is_err());
+}

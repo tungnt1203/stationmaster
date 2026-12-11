@@ -10,6 +10,7 @@ mod permission;
 pub(crate) mod relations;
 mod rules;
 mod scope;
+mod section;
 mod upload;
 mod validation;
 
@@ -44,6 +45,7 @@ pub struct Resource {
     pub(crate) group: Option<String>,
     pub(crate) icon: Option<String>,
     pub(crate) fields: Vec<Field>,
+    pub(crate) sections: Vec<section::Section>,
     pub(crate) has_many: Vec<HasMany>,
     pub(crate) actions: Vec<CustomAction>,
     pub(crate) scopes: Vec<scope::Scope>,
@@ -77,6 +79,7 @@ impl Resource {
             group: None,
             icon: None,
             fields: Vec::new(),
+            sections: Vec::new(),
             has_many: Vec::new(),
             actions: Vec::new(),
             scopes: Vec::new(),

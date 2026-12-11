@@ -70,6 +70,8 @@ pub struct Field {
     pub(crate) rules: Rules,
     #[serde(skip)]
     pub(crate) link: Option<Link>,
+    /// Which of the resource's panels or tabs it's in.
+    pub(crate) section: Option<usize>,
 }
 
 impl Field {
@@ -96,6 +98,7 @@ impl Field {
             hasher: None,
             rules: Rules::default(),
             link: None,
+            section: None,
         }
     }
 
