@@ -30,6 +30,8 @@ list:
   from: Từ
   to: Đến
   empty: Không có dữ liệu.
+  page_size: Số dòng mỗi trang
+  per_page: "%{count} dòng / trang"
   selected: "Đã chọn %{count}"
   select_all: Chọn tất cả
   select_row: "Chọn mục #%{id}"

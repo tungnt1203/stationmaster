@@ -86,9 +86,16 @@ impl Resource {
         for field in &self.fields {
             if let Some(gate) = &field.see {
                 if !gate.passes(ctx, pid).await {
-                    // Nor may it name the records.
+                    // Nor may it name the records, or order them.
                     if theirs.title.as_ref() == Some(&field.key) {
                         theirs.title = None;
+                    }
+                    if theirs
+                        .sort
+                        .as_ref()
+                        .is_some_and(|(key, _)| key == &field.key)
+                    {
+                        theirs.sort = None;
                     }
                     continue;
                 }

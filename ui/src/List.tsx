@@ -17,7 +17,7 @@ type Props = {
 export default function List({ resource, onError, related }: Props) {
   const [data, setData] = useState<Page>();
   const [search, setSearch] = useState('');
-  const [query, setQuery] = useState({ q: '', page: 1, sort: '', dir: 'asc' });
+  const [query, setQuery] = useState({ q: '', page: 1, sort: '', dir: 'asc', per_page: String(resource.per_page) });
   const [filters, setFilters] = useState<Record<string, string>>({});
   const [scope, setScope] = useState('');
   const [version, setVersion] = useState(0);
@@ -87,8 +87,13 @@ export default function List({ resource, onError, related }: Props) {
     };
   }, [query, filters, scope, version]);
 
+  // Until a column is clicked, the list is in the resource's own order.
+  const sorted = query.sort
+    ? { key: query.sort, dir: query.dir }
+    : { key: resource.sort.key, dir: resource.sort.descending ? 'desc' : 'asc' };
+
   const sortBy = (key: string) =>
-    setQuery((c) => ({ ...c, page: 1, sort: key, dir: c.sort === key && c.dir === 'asc' ? 'desc' : 'asc' }));
+    setQuery((c) => ({ ...c, page: 1, sort: key, dir: sorted.key === key && sorted.dir === 'asc' ? 'desc' : 'asc' }));
 
   const filterBy = (key: string, value: string) => {
     setFilters((c) => ({ ...c, [key]: value }));
@@ -182,7 +187,7 @@ export default function List({ resource, onError, related }: Props) {
                   <th key={f.key} className="px-4 py-3">
                     {f.sortable ? (
                       <button type="button" className="cursor-pointer uppercase hover:text-slate-900" onClick={() => sortBy(f.key)}>
-                        {f.label} {query.sort === f.key ? (query.dir === 'asc' ? '↑' : '↓') : '↕'}
+                        {f.label} {sorted.key === f.key ? (sorted.dir === 'asc' ? '↑' : '↓') : '↕'}
                       </button>
                     ) : (
                       f.label
@@ -237,7 +242,21 @@ export default function List({ resource, onError, related }: Props) {
         </div>
         {data && (
           <div className="flex items-center justify-between border-t border-slate-200 px-4 py-3 text-sm text-slate-500">
-            <span>{t('list.count', { count: data.total })}</span>
+            <div className="flex items-center gap-3">
+              <span>{t('list.count', { count: data.total })}</span>
+              {data.total > resource.page_sizes[0] && (
+                <select
+                  className="input w-auto"
+                  aria-label={t('list.page_size')}
+                  value={query.per_page}
+                  onChange={(e) => setQuery((c) => ({ ...c, page: 1, per_page: e.target.value }))}
+                >
+                  {resource.page_sizes.map((size) => (
+                    <option key={size} value={size}>{t('list.per_page', { count: size })}</option>
+                  ))}
+                </select>
+              )}
+            </div>
             <div className="flex items-center gap-2">
               <button type="button" className="btn" disabled={data.page <= 1} onClick={() => setQuery((c) => ({ ...c, page: c.page - 1 }))}>{t('actions.previous')}</button>
               {t('list.page', { page: data.page, total: data.total_pages })}

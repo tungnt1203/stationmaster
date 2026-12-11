@@ -114,6 +114,9 @@ pub(super) async fn meta(admin: Admin, State(state): State<StationState>) -> Jso
             "scopes": scopes,
             "filters": filters,
             "exportable": r.exportable,
+            "sort": { "key": r.starting_sort().0, "descending": r.starting_sort().1 },
+            "per_page": r.page_size(),
+            "page_sizes": r.page_sizes(),
             "history": state.station.history.is_some(),
             "can": {
                 "create": admin.may(&state, r, Action::Create).await,

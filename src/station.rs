@@ -9,6 +9,7 @@ use std::{
     time::{Duration, SystemTime},
 };
 
+use crate::resource::MAX_PER_PAGE;
 use loco_rs::{app::AppContext, Error, Result};
 use sea_orm::{ActiveModelBehavior, ActiveModelTrait, EntityTrait, IntoActiveModel, TryIntoModel};
 use serde::{de::DeserializeOwned, Serialize};
@@ -261,6 +262,19 @@ impl Station {
                         resource.name
                     )));
                 }
+            }
+            let (sort, _) = resource.starting_sort();
+            if resource.repo.nullable(&sort).is_none() {
+                return Err(Error::Message(format!(
+                    "admin resource `{}`: can't sort by `{sort}`, there's no such column",
+                    resource.name
+                )));
+            }
+            if !(1..=MAX_PER_PAGE).contains(&resource.page_size()) {
+                return Err(Error::Message(format!(
+                    "admin resource `{}`: a page holds from 1 to {MAX_PER_PAGE} rows",
+                    resource.name
+                )));
             }
             if let Some(field) = resource
                 .fields
