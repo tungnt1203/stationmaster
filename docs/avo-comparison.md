@@ -15,8 +15,6 @@ custom field components, generators.
 
 | Gap | Today | Avo |
 |---|---|---|
-| Pick among many records | `belongs_to` and many-to-many offer only the newest 500; older ones can't be chosen | 1,000 by default; search as you type (paid) |
-| Create a related record from its parent | The `has_many` list on a record's page has no "New" button | Create and attach from the panel |
 | Set values from the signed-in user on save | Only SeaORM's `before_save`, which doesn't know the user | Controller hooks |
 
 ## Gaps that limit what can be built

@@ -4,7 +4,13 @@ import { Input } from './fields';
 import { t } from './i18n';
 import Sections from './Sections';
 
-type Props = { resource: Resource; id?: string; onError: (e: unknown) => void };
+type Props = {
+  resource: Resource;
+  id?: string;
+  /** For a new record started from another's page: its id, and that resource. */
+  start?: URLSearchParams;
+  onError: (e: unknown) => void;
+};
 
 const jsonText = (value: unknown) => (value === null ? '' : JSON.stringify(value, null, 2));
 
@@ -16,12 +22,16 @@ const defaults = (fields: Field[]) =>
       .map((f) => [f.key, f.kind === 'json' ? jsonText(f.default) : f.default]),
   );
 
-export default function Form({ resource, id, onError }: Props) {
+export default function Form({ resource, id, start, onError }: Props) {
   const fields = resource.fields.filter((f) => !f.readonly && f.on_form);
   const base = `#/${resource.name}`;
-  const back = id ? `${base}/${id}` : base;
+  // The relations the address fills in, and where it came from.
+  const given = fields.filter((f) => f.kind === 'belongs_to' && start?.has(f.key));
+  const from = start?.get('from');
+  const parent = from && given.length > 0 ? `#/${from}/${start!.get(given[0].key)}` : undefined;
+  const back = id ? `${base}/${id}` : (parent ?? base);
   const [values, setValues] = useState<Record<string, unknown> | undefined>(
-    id ? undefined : defaults(fields),
+    id ? undefined : { ...defaults(fields), ...Object.fromEntries(given.map((f) => [f.key, start!.get(f.key)])) },
   );
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
@@ -53,7 +63,8 @@ export default function Form({ resource, id, onError }: Props) {
     for (const f of fields.filter(unchanged)) delete body[f.key];
     request<Row>(endpoint(resource, id), id ? 'PUT' : 'POST', body)
       .then((row) => {
-        location.hash = `${base}/${row.id}`;
+        // Back to the record it was added to, where it's now listed.
+        location.hash = parent ?? `${base}/${row.id}`;
       })
       .catch((e) => {
         if (e instanceof ApiError && e.status === 422) setErrors(e.fields);

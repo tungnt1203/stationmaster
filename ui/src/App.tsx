@@ -9,8 +9,12 @@ import Login from './Login';
 import Menu from './Menu';
 import Show from './Show';
 
-// Routes: #/ (the dashboard, if any), #/{resource}, #/{resource}/new, #/{resource}/{id}[/edit]
-const readHash = () => location.hash.replace(/^#\/?/, '').split('/');
+// Routes: #/ (the dashboard, if any), #/{resource}, #/{resource}/new, #/{resource}/{id}[/edit].
+// `new` may be followed by `?{key}={id}&from={resource}`, to start a related record.
+const readHash = () => {
+  const [path, query = ''] = location.hash.replace(/^#\/?/, '').split('?');
+  return { parts: path.split('/'), query };
+};
 
 export default function App() {
   const [loggedIn, setLoggedIn] = useState(() => session.get() !== null);
@@ -66,7 +70,7 @@ export default function App() {
   if (!loggedIn) return <Login notice={notice} onLogin={() => setLoggedIn(true)} />;
   if (!meta) return <p className="p-6 text-slate-500">{error || t('app.loading')}</p>;
 
-  const [name, second, third] = path;
+  const [name, second, third] = path.parts;
   const onDashboard = meta.dashboard && !name;
   const resource = meta.resources.find((r) => r.name === name) ?? meta.resources[0];
 
@@ -74,9 +78,9 @@ export default function App() {
     if (onDashboard) return <Dashboard onError={onError} />;
     if (!resource) return <p>{t('app.no_resources')}</p>;
     // `key` gives each page fresh state when the URL changes.
-    const key = `${resource.name}/${second ?? ''}/${third ?? ''}`;
+    const key = `${resource.name}/${second ?? ''}/${third ?? ''}?${path.query}`;
     const props = { key, resource, onError };
-    if (second === 'new') return <Form {...props} />;
+    if (second === 'new') return <Form {...props} start={new URLSearchParams(path.query)} />;
     if (second && third === 'edit') return <Form {...props} id={second} />;
     if (second) return <Show {...props} resources={meta.resources} id={second} />;
     return <List {...props} />;
