@@ -30,6 +30,8 @@ list:
   from: From
   to: To
   empty: Nothing here yet.
+  page_size: Rows per page
+  per_page: "%{count} per page"
   selected: "%{count} selected"
   select_all: Select all
   select_row: "Select item #%{id}"

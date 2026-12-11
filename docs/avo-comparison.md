@@ -21,7 +21,6 @@ hooks closed the ones found.
 | Gap | Today | Avo |
 |---|---|---|
 | Primary keys | Integer `id` only | Any, including UUIDs and slugs |
-| Default sort and page size | Newest first, 20 a page, fixed | Per resource, user-selectable page size |
 | Custom pages | None | Custom tools |
 | Display formatting | Only by writing a JavaScript component | `format_using` in Ruby |
 

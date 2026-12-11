@@ -3246,3 +3246,56 @@ async fn deleting_takes_along_links_the_user_cannot_see() {
     let left = product_tags::Entity::find().all(&ctx.db).await.unwrap();
     assert!(left.is_empty(), "{left:?}");
 }
+
+#[tokio::test]
+async fn a_list_starts_in_its_own_order_and_page_size() {
+    let ctx = context().await;
+    let router = Station::new("Test")
+        .resource(products_resource().default_sort("price").per_page(2))
+        .resource(categories_resource())
+        .authorize(|_, _| async { true })
+        .mount(Router::new(), &ctx)
+        .unwrap();
+    let app = App { router };
+    for (name, price) in [("B", 2), ("C", 3), ("A", 1)] {
+        let body = json!({ "name": name, "price": price, "status": "draft" });
+        assert_eq!(app.post(PRODUCTS, body).await.0, StatusCode::CREATED);
+    }
+    let list = app.get(PRODUCTS).await.1;
+    assert_eq!(names(&list), ["A", "B"]);
+    assert_eq!(list["total_pages"], 2);
+    // The user's own sorting wins.
+    let list = app.get(&format!("{PRODUCTS}?sort=price&dir=desc")).await.1;
+    assert_eq!(names(&list), ["C", "B"]);
+    // So does a size on offer; any other is ignored.
+    let list = app.get(&format!("{PRODUCTS}?per_page=50")).await.1;
+    assert_eq!(names(&list), ["A", "B", "C"]);
+    let list = app.get(&format!("{PRODUCTS}?per_page=100000")).await.1;
+    assert_eq!(names(&list).len(), 2);
+
+    let meta = app.get("/admin/api/meta").await.1;
+    let products = &meta["resources"][0];
+    assert_eq!(
+        products["sort"],
+        json!({ "key": "price", "descending": false })
+    );
+    assert_eq!(products["page_sizes"], json!([2, 20, 50, 100]));
+}
+
+#[tokio::test]
+async fn a_list_cannot_be_declared_wrong() {
+    let ctx = context().await;
+    for (resource, complaint) in [
+        (products_resource().default_sort("pirce"), "pirce"),
+        (products_resource().per_page(0), "from 1 to 100"),
+        (products_resource().per_page(101), "from 1 to 100"),
+    ] {
+        let error = Station::new("Test")
+            .resource(resource)
+            .resource(categories_resource())
+            .authorize(|_, _| async { true })
+            .mount(Router::new(), &ctx)
+            .expect_err("mounted");
+        assert!(error.to_string().contains(complaint), "{error}");
+    }
+}

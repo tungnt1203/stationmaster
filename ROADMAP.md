@@ -34,6 +34,7 @@ list is done.
 - "New" on a `has_many` list, with the parent filled in
 - Hooks before and after saving, knowing the signed-in user
 - Hide or lock fields per user
+- Default sort and page size
 - Translations
 - Generators
 
@@ -41,8 +42,7 @@ list is done.
 
 In order. The reasons are in [docs/avo-comparison.md](docs/avo-comparison.md).
 
-1. Default sort and page size
-2. UUID primary keys
-3. Your own pages
-4. Search across resources
-5. More field types
+1. UUID primary keys
+2. Your own pages
+3. Search across resources
+4. More field types

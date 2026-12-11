@@ -9,6 +9,7 @@ mod field;
 mod field_rules;
 mod filter;
 mod hooks;
+mod listing;
 mod many;
 mod password;
 mod permission;
@@ -34,6 +35,7 @@ pub use custom_filter::CustomFilter;
 pub use field::{Choice, Field, Kind, Target};
 pub(crate) use hooks::Refused;
 pub use hooks::{Saved, Saving};
+pub(crate) use listing::MAX_PER_PAGE;
 pub(crate) use many::Link;
 pub use permission::Action;
 pub(crate) use relations::HasMany;
@@ -41,7 +43,6 @@ pub use rows::Rows;
 pub(crate) use upload::safe_name;
 pub(crate) use validation::{validate_input, Write};
 
-const PER_PAGE: u64 = 20;
 /// Keeps the row offset within what the database can take.
 const MAX_PAGE: u64 = 1_000_000_000;
 
@@ -65,6 +66,9 @@ pub struct Resource {
     pub(crate) filters: Vec<CustomFilter>,
     /// Whether its list can be downloaded.
     pub(crate) exportable: bool,
+    /// Set by [`Resource::default_sort`]: a column, and whether it descends.
+    pub(crate) sort: Option<(String, bool)>,
+    per_page: Option<u64>,
     /// `None` allows everything.
     rule: Option<permission::Rule>,
     /// Set by [`Resource::rows`]; `None` means every row.
@@ -105,6 +109,8 @@ impl Resource {
             scopes: Vec::new(),
             filters: Vec::new(),
             exportable: false,
+            sort: None,
+            per_page: None,
             rule: None,
             row_rule: None,
             before_save: None,
@@ -171,8 +177,9 @@ impl Resource {
         self
     }
 
-    /// Turn the list page's `page`, `q`, `sort` and `dir` parameters into a
-    /// query, using only the columns declared searchable or sortable.
+    /// Turn the list page's `page`, `per_page`, `q`, `sort` and `dir`
+    /// parameters into a query, using only the columns declared searchable or
+    /// sortable.
     pub(crate) fn query(&self, params: &HashMap<String, String>) -> Query {
         let page = params
             .get("page")
@@ -192,18 +199,22 @@ impl Resource {
             .filter(|q| !q.is_empty() && !searchable.is_empty())
             .map(|q| (q.to_string(), searchable));
 
-        // Newest first unless asked otherwise.
         let sort = params
             .get("sort")
             .filter(|s| self.fields.iter().any(|f| f.sortable && f.key == **s))
             .map_or_else(
-                || ("id".to_string(), true),
+                || self.starting_sort(),
                 |s| (s.clone(), params.get("dir").is_some_and(|d| d == "desc")),
             );
+        let per_page = params
+            .get("per_page")
+            .and_then(|n| n.parse().ok())
+            .filter(|n| self.page_sizes().contains(n))
+            .unwrap_or_else(|| self.page_size());
 
         Query {
             page,
-            per_page: PER_PAGE,
+            per_page,
             search,
             sort,
             filters: Vec::new(),

@@ -359,6 +359,19 @@ pictures must stay private.
 Pictures from other sites are dropped, and so are captions. A picture no text
 shows any more is deleted by `delete_unused_uploads`, like an abandoned upload.
 
+## Order and page size
+
+A list shows the newest records first, 20 to a page. Change either:
+
+```rust
+products::resource()
+    .default_sort("name")       // or .default_sort_desc("published_at")
+    .per_page(50)
+```
+
+The column needn't be a field. Users can still sort by any `sortable` column and
+switch between page sizes.
+
 ## Menu
 
 Group resources under headings and give them an emoji:
