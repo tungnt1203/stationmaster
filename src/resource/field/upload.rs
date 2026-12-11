@@ -4,7 +4,7 @@ use std::{path::Path, time::SystemTime};
 
 use loco_rs::app::AppContext;
 
-use super::{Field, Kind, Resource};
+use crate::resource::{Field, Kind, Resource};
 
 impl Field {
     /// A file kept in the app's Loco storage. The column holds its path.

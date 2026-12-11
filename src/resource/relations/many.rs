@@ -5,8 +5,8 @@ use std::{fmt, marker::PhantomData, str::FromStr, sync::Arc};
 use sea_orm::{ActiveModelBehavior, ActiveModelTrait, EntityTrait, IntoActiveModel, TryIntoModel};
 use serde::{de::DeserializeOwned, Serialize};
 
-use super::{Field, Kind, Target};
 use crate::repo::{Links, SeaLinks};
+use crate::resource::{Field, Kind, Target};
 
 /// A field's join table.
 #[derive(Clone)]

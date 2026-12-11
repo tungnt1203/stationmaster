@@ -1,13 +1,17 @@
 //! Foreign keys: naming what they point to, keeping them valid, and following
 //! them backwards.
 
+mod many;
+
+pub(crate) use many::Link;
+
 use std::collections::{HashMap, HashSet};
 
 use sea_orm::{DatabaseConnection, DatabaseTransaction, DbErr};
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 
-use super::{Field, Resource, Rows, Target};
+use crate::resource::{Field, Resource, Rows, Target};
 use crate::{i18n::Messages, Id};
 
 /// Choices offered at once. With more records than this, the interface asks

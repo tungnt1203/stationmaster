@@ -4,7 +4,7 @@ use std::{future::Future, pin::Pin, sync::Arc};
 
 use loco_rs::app::AppContext;
 
-use super::Resource;
+use crate::resource::Resource;
 
 /// What someone is trying to do with a resource.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

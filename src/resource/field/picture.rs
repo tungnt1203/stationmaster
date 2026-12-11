@@ -8,7 +8,7 @@ use std::{path::Path, time::SystemTime};
 
 use loco_rs::app::AppContext;
 
-use super::{Field, Resource};
+use crate::resource::{Field, Resource};
 
 /// Where the panel serves pictures.
 const URL: &str = "/admin/pictures/";

@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use sea_orm::Condition;
 
-use super::Resource;
+use crate::resource::Resource;
 
 #[derive(Clone)]
 pub(crate) struct Scope {

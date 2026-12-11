@@ -4,7 +4,7 @@ use std::{fmt, sync::Arc};
 
 use serde_json::Value;
 
-use super::Field;
+use crate::resource::Field;
 
 type Check = dyn Fn(&Value) -> Result<(), String> + Send + Sync;
 

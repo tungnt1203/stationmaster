@@ -2,8 +2,8 @@
 
 use serde_json::Value;
 
-use super::{rich_text, Field, Kind, Resource};
 use crate::i18n::Messages;
+use crate::resource::{rich_text, Field, Kind, Resource};
 
 impl Resource {
     /// Let those who may read the list download it as CSV.

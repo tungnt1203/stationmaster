@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use sea_orm::Condition;
 
-use super::{Choice, Resource};
+use crate::resource::{Choice, Resource};
 
 type Make = Arc<dyn Fn(&str) -> Condition + Send + Sync>;
 

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { type Choice, request, shortId } from './api';
 
-/** The most the server offers at once (`CHOICES` in `resource/relations.rs`). */
+/** The most the server offers at once (`CHOICES` in `resource/relations/mod.rs`). */
 const AT_ONCE = 50;
 
 export const nameOf = (choice: Choice) => String(choice.label ?? `#${shortId(choice.id)}`);

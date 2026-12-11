@@ -2,7 +2,7 @@
 
 use std::{fmt, sync::Arc};
 
-use super::{Field, Kind};
+use crate::resource::{Field, Kind};
 
 type Hash = dyn Fn(&str) -> Result<String, String> + Send + Sync;
 

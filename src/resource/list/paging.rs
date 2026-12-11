@@ -1,6 +1,6 @@
 //! How a resource's list starts out: its order and the size of its pages.
 
-use super::Resource;
+use crate::resource::Resource;
 
 /// Rows on a page unless the resource says otherwise.
 const PER_PAGE: u64 = 20;

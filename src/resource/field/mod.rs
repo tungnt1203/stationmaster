@@ -1,8 +1,25 @@
-use super::field_rules::Gate;
+//! One column of a resource: its kind, how its values are checked, and what
+//! some kinds need besides.
+
+mod computed;
+mod password;
+pub(crate) mod picture;
+pub(crate) mod rich_text;
+mod rules;
+mod upload;
+mod validation;
+
+pub(crate) use upload::safe_name;
+pub(super) use validation::is_date;
+pub(crate) use validation::{validate_input, Write};
+
 use serde::Serialize;
 use serde_json::Value;
 
-use super::{computed::Computer, many::Link, password::Hasher, rules::Rules};
+use crate::resource::{access::Gate, Link};
+use computed::Computer;
+use password::Hasher;
+use rules::Rules;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
