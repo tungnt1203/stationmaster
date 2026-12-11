@@ -69,6 +69,8 @@ export type Row = {
   _title?: unknown;
   /** Which version this is, if its resource notices edit conflicts. */
   _version?: unknown;
+  /** What the user may do with this record, if that differs between records. */
+  _can?: { update: boolean; delete: boolean; actions: string[] };
 } & Record<string, unknown>;
 export type Choice = { id: Id; label: string };
 export type List = { rows: Row[]; total: number; page: number; total_pages: number };

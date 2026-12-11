@@ -16,6 +16,7 @@ mod history;
 mod hooks;
 mod interface;
 mod lists;
+mod record_rules;
 mod records;
 mod relations;
 mod rich_text;

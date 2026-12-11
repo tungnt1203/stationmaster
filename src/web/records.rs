@@ -95,15 +95,56 @@ async fn page_of(
 ) -> Result<Json<Value>, Error> {
     let (page, per_page) = (query.page, query.per_page);
     let (mut rows, total) = resource.repo.list(&state.ctx.db, query).await?;
+    let allowed = allowed(admin, state, resource, &rows).await;
     relations::load_links(&state.ctx.db, resource, &mut rows).await?;
     add_labels(admin, state, resource, &mut rows).await?;
-    let rows: Vec<_> = rows.into_iter().map(|row| present(resource, row)).collect();
+    let mut rows: Vec<_> = rows.into_iter().map(|row| present(resource, row)).collect();
+    for (row, can) in rows.iter_mut().zip(allowed) {
+        row["_can"] = can;
+    }
     Ok(Json(json!({
         "rows": rows,
         "total": total,
         "page": page,
         "total_pages": total.div_ceil(per_page).max(1),
     })))
+}
+
+/// What this user may do with each record, if the resource judges them one by
+/// one; else nothing, and what they may do with the resource holds for all.
+async fn allowed(
+    admin: &Admin,
+    state: &StationState,
+    resource: &Resource,
+    records: &[Value],
+) -> Vec<Value> {
+    if !resource.judges_records() {
+        return Vec::new();
+    }
+    let update = admin.may(state, resource, Action::Update).await;
+    let delete = admin.may(state, resource, Action::Delete).await;
+    let mut actions = Vec::new();
+    for action in &resource.actions {
+        if admin.may(state, resource, action.requires).await {
+            actions.push(action);
+        }
+    }
+    let mut allowed = Vec::new();
+    for record in records {
+        let may = |action| resource.allows_record(&state.ctx, &admin.pid, action, record);
+        let mut runs = Vec::new();
+        for action in &actions {
+            if may(action.requires).await {
+                runs.push(&action.key);
+            }
+        }
+        allowed.push(json!({
+            "update": update && may(Action::Update).await,
+            "delete": delete && may(Action::Delete).await,
+            "actions": runs,
+        }));
+    }
+    allowed
 }
 
 /// Cut a row down to what the resource shows, keeping its labels.
@@ -143,9 +184,16 @@ pub(super) async fn show(
         .find(&state.ctx.db, id, &reach)
         .await?
         .ok_or(Error::NotFound)?;
+    let can = allowed(&admin, &state, resource, std::slice::from_ref(&row))
+        .await
+        .pop();
     relations::load_links(&state.ctx.db, resource, std::slice::from_mut(&mut row)).await?;
     add_labels(&admin, &state, resource, std::slice::from_mut(&mut row)).await?;
-    Ok(Json(present(resource, row)))
+    let mut row = present(resource, row);
+    if let Some(can) = can {
+        row["_can"] = can;
+    }
+    Ok(Json(row))
 }
 
 pub(super) async fn create(

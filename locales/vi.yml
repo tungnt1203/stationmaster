@@ -33,6 +33,7 @@ list:
   page_size: Số dòng mỗi trang
   per_page: "%{count} dòng / trang"
   selected: "Đã chọn %{count}"
+  skipped: "(Đã bỏ qua %{count} mục không được phép.)"
   select_all: Chọn tất cả
   select_row: "Chọn mục #%{id}"
   confirm_action: "%{action}: %{count} mục. Bạn chắc chứ?"
@@ -101,6 +102,7 @@ errors:
   unauthorized: Bạn chưa đăng nhập
   forbidden: Tài khoản này không có quyền quản trị
   not_allowed: Bạn không có quyền thực hiện thao tác này
+  record_not_allowed: Không thể thực hiện thao tác này trên bản ghi này
   in_use_hidden: "Không thể xoá: đang được dùng ở nơi khác"
   database: Lỗi cơ sở dữ liệu
   storage: Không truy cập được kho lưu file

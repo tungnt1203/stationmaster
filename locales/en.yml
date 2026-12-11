@@ -33,6 +33,7 @@ list:
   page_size: Rows per page
   per_page: "%{count} per page"
   selected: "%{count} selected"
+  skipped: "(Skipped %{count} you can't do this to.)"
   select_all: Select all
   select_row: "Select item #%{id}"
   confirm_action: "%{action}: %{count} items. Are you sure?"
@@ -101,6 +102,7 @@ errors:
   unauthorized: You're not signed in
   forbidden: This account isn't an administrator
   not_allowed: You don't have permission to do that
+  record_not_allowed: You can't do that to this record
   in_use_hidden: "Can't delete: other records use it"
   database: Database error
   storage: Couldn't reach file storage

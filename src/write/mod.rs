@@ -38,6 +38,8 @@ pub(crate) enum Failure {
     NotAllowed,
     /// No such thing, as far as the user can tell.
     NotFound,
+    /// Allowed in general, but not for this record.
+    RecordNotAllowed,
     /// Messages by field, already translated.
     Invalid(Map<String, Value>),
     /// Saving would put the record outside the rows the user may reach.
@@ -93,6 +95,23 @@ impl<'a> Actor<'a> {
             Ok(resource.for_user(self.ctx, self.pid).await)
         } else {
             Err(Failure::NotAllowed)
+        }
+    }
+
+    /// Refuse if the resource's rule says this record is off limits.
+    pub(crate) async fn check_record(
+        &self,
+        resource: &Resource,
+        action: Action,
+        record: &Value,
+    ) -> Result<(), Failure> {
+        if resource
+            .allows_record(self.ctx, self.pid, action, record)
+            .await
+        {
+            Ok(())
+        } else {
+            Err(Failure::RecordNotAllowed)
         }
     }
 

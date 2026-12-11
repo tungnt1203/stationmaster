@@ -57,6 +57,8 @@ pub struct Resource {
     pub(crate) lock: Option<String>,
     /// `None` allows everything.
     rule: Option<access::Rule>,
+    /// Set by [`Resource::authorize_record`].
+    record_rule: Option<access::RecordRule>,
     /// Set by [`Resource::rows`]; `None` means every row.
     row_rule: Option<access::RowRule>,
     before_save: Option<hooks::BeforeSave>,
@@ -101,6 +103,7 @@ impl Resource {
             per_page: None,
             lock: None,
             rule: None,
+            record_rule: None,
             row_rule: None,
             before_save: None,
             after_save: None,
