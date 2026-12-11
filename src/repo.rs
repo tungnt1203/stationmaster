@@ -7,8 +7,9 @@ use async_trait::async_trait;
 use sea_orm::{
     sea_query::{Expr, ExprTrait, Func, LikeExpr},
     ActiveModelBehavior, ActiveModelTrait, ActiveValue, ColumnTrait, ColumnType, Condition,
-    DatabaseBackend, DatabaseConnection, DbErr, EntityTrait, IntoActiveModel, Iterable, Order,
-    PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, TransactionTrait, TryIntoModel,
+    DatabaseBackend, DatabaseConnection, DatabaseTransaction, DbErr, EntityTrait, IntoActiveModel,
+    Iterable, Order, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, TransactionTrait,
+    TryIntoModel,
 };
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::{Map, Value};
@@ -79,7 +80,9 @@ pub(crate) trait Repo: Send + Sync {
         id: i64,
         input: Map<String, Value>,
     ) -> Result<Option<Value>, DbErr>;
-    async fn delete(&self, db: &DatabaseConnection, id: i64) -> Result<bool, DbErr>;
+    /// In a transaction, so what's removed along with the row comes back if
+    /// the database refuses.
+    async fn delete(&self, db: &DatabaseTransaction, id: i64) -> Result<bool, DbErr>;
 }
 
 pub(crate) struct SeaRepo<E, A>(pub PhantomData<fn() -> (E, A)>);
@@ -329,7 +332,7 @@ where
         Ok(Some(to_json(&active.update(db).await?)?))
     }
 
-    async fn delete(&self, db: &DatabaseConnection, id: i64) -> Result<bool, DbErr> {
+    async fn delete(&self, db: &DatabaseTransaction, id: i64) -> Result<bool, DbErr> {
         let Some(model) = E::find().filter(column::<E>("id")?.eq(id)).one(db).await? else {
             return Ok(false);
         };
@@ -349,6 +352,8 @@ pub(crate) trait Links: Send + Sync {
     async fn of(&self, db: &DatabaseConnection, owners: &[i64]) -> Result<Vec<(i64, i64)>, DbErr>;
     /// Make `owner` linked to exactly `others`.
     async fn set(&self, db: &DatabaseConnection, owner: i64, others: &[i64]) -> Result<(), DbErr>;
+    /// Remove every link `owner` holds.
+    async fn clear(&self, db: &DatabaseTransaction, owner: i64) -> Result<(), DbErr>;
     /// How many rows link to `other`.
     async fn count_to(&self, db: &DatabaseConnection, other: i64) -> Result<u64, DbErr>;
 }
@@ -415,6 +420,14 @@ where
             active.insert(&transaction).await?;
         }
         transaction.commit().await
+    }
+
+    async fn clear(&self, db: &DatabaseTransaction, owner: i64) -> Result<(), DbErr> {
+        E::delete_many()
+            .filter(column::<E>(&self.owner)?.eq(owner))
+            .exec(db)
+            .await?;
+        Ok(())
     }
 
     async fn count_to(&self, db: &DatabaseConnection, other: i64) -> Result<u64, DbErr> {

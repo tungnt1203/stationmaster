@@ -1566,6 +1566,11 @@ fn tags_field(columns: (&str, &str)) -> Field {
 
 /// Products tagged with any number of categories.
 async fn tagged_app() -> App {
+    tagged_app_with_db().await.0
+}
+
+/// The same, handing out the context to reach its database.
+async fn tagged_app_with_db() -> (App, AppContext) {
     let ctx = context().await;
     ctx.db
         .execute(&Schema::new(DbBackend::Sqlite).create_table_from_entity(product_tags::Entity))
@@ -1577,7 +1582,7 @@ async fn tagged_app() -> App {
         .authorize(|_, _| async { true })
         .mount(Router::new(), &ctx)
         .unwrap();
-    App { router }
+    (App { router }, ctx)
 }
 
 async fn category(app: &App, name: &str) -> i64 {
@@ -2591,4 +2596,39 @@ async fn refuses_pictures_in_anything_but_rich_text() {
         .mount(Router::new(), &ctx)
         .unwrap_err();
     assert!(error.to_string().contains("can't take pictures"), "{error}");
+}
+
+/// The database may refuse a delete because of a table the panel knows nothing
+/// about. The record must then be left as it was.
+#[tokio::test]
+async fn a_refused_delete_keeps_the_links() {
+    let (app, ctx) = tagged_app_with_db().await;
+    let red = category(&app, "Red").await;
+    let (_, product) = app
+        .post(
+            PRODUCTS,
+            json!({ "name": "Mouse", "price": 1, "status": "draft", "tags": [red] }),
+        )
+        .await;
+    let id = product["id"].as_i64().unwrap();
+    for sql in [
+        "CREATE TABLE orders (product_id integer NOT NULL REFERENCES products(id))".to_string(),
+        format!("INSERT INTO orders VALUES ({id})"),
+    ] {
+        ctx.db.execute_unprepared(&sql).await.unwrap();
+    }
+
+    let url = format!("{PRODUCTS}/{id}");
+    let (status, _) = app.delete(&url).await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(app.get(&url).await.1["tags"], json!([red]));
+}
+
+#[tokio::test]
+async fn the_panel_cannot_be_framed() {
+    let (app, _) = rich_documents().await;
+    let request = Request::get("/admin").body(Body::empty()).unwrap();
+    let response = app.router.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.headers()["x-frame-options"], "DENY");
+    assert_eq!(response.headers()["x-content-type-options"], "nosniff");
 }

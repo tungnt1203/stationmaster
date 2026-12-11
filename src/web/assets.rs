@@ -62,5 +62,11 @@ pub(super) async fn ui(
         );
         body = page.into_bytes();
     }
-    Ok(([(header::CONTENT_TYPE, content_type)], body))
+    let headers = [
+        (header::CONTENT_TYPE, content_type),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        // No other page may frame the panel and trick someone into clicking.
+        (header::X_FRAME_OPTIONS, "DENY"),
+    ];
+    Ok((headers, body))
 }

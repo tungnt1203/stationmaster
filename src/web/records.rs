@@ -7,6 +7,7 @@ use axum::{
     http::StatusCode,
     Json,
 };
+use sea_orm::TransactionTrait;
 use serde_json::{json, Map, Value};
 
 use super::{auth::Admin, error::Error, files, history, locale::Lang, StationState};
@@ -285,8 +286,12 @@ pub(super) async fn remove(
         .find(&state.ctx.db, id)
         .await?
         .ok_or(Error::NotFound)?;
-    relations::unlink(&state.ctx.db, &state.station.resources, target, id).await?;
-    if target.repo.delete(&state.ctx.db, id).await? {
+    // Together: if the database refuses the delete, the links stay.
+    let transaction = state.ctx.db.begin().await?;
+    relations::unlink(&transaction, &state.station.resources, target, id).await?;
+    let deleted = target.repo.delete(&transaction, id).await?;
+    transaction.commit().await?;
+    if deleted {
         files::discard(&state, target, &before, None).await;
         history::record(&state, &admin, target, id, "delete", None).await;
         Ok(StatusCode::NO_CONTENT)

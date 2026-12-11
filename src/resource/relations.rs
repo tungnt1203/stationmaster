@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use sea_orm::{DatabaseConnection, DbErr};
+use sea_orm::{DatabaseConnection, DatabaseTransaction, DbErr};
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 
@@ -194,7 +194,7 @@ pub(crate) async fn used_by<'a>(
 /// Remove the links a record holds, before it's deleted. Covers every resource
 /// that shares its table.
 pub(crate) async fn unlink(
-    db: &DatabaseConnection,
+    db: &DatabaseTransaction,
     resources: &[Resource],
     owner: &Resource,
     id: i64,
@@ -203,7 +203,7 @@ pub(crate) async fn unlink(
     let sharing = resources.iter().filter(|r| r.repo.table() == table);
     for field in sharing.flat_map(|r| &r.fields) {
         if let Some(link) = &field.link {
-            link.0.set(db, id, &[]).await?;
+            link.0.clear(db, id).await?;
         }
     }
     Ok(())

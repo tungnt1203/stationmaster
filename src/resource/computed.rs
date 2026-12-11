@@ -54,6 +54,8 @@ impl Resource {
                     Value::String(html) if field.kind == Kind::RichText => {
                         field.clean_html(html).into()
                     }
+                    // It's shown as HTML, so what can't be cleaned doesn't go.
+                    _ if field.kind == Kind::RichText => Value::Null,
                     stored => stored.clone(),
                 },
             };
@@ -63,5 +65,38 @@ impl Resource {
             shown.insert("_title".to_string(), record[title].clone());
         }
         Value::Object(shown)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    mod pages {
+        use sea_orm::entity::prelude::*;
+        use serde::{Deserialize, Serialize};
+
+        #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel, Serialize, Deserialize)]
+        #[sea_orm(table_name = "pages")]
+        pub struct Model {
+            #[sea_orm(primary_key)]
+            pub id: i64,
+            pub body: Json,
+        }
+
+        #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
+        pub enum Relation {}
+
+        impl ActiveModelBehavior for ActiveModel {}
+    }
+
+    /// A list of strings would be joined into HTML by the browser.
+    #[test]
+    fn formatted_text_that_is_not_text_is_left_out() {
+        let resource = Resource::new::<pages::Entity, pages::ActiveModel>("pages", "Pages")
+            .field(Field::rich_text("body"));
+        let shown = resource.present(json!({ "id": 1, "body": ["<img src=x onerror=alert(1)>"] }));
+        assert_eq!(shown["body"], Value::Null);
     }
 }
