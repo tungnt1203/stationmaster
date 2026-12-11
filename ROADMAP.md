@@ -19,6 +19,7 @@ list is done.
 - Panels and tabs
 - Your own field components
 - CSV export
+- Clearing out uploads that were never saved
 - Menu groups and icons
 - Dashboard with number and bar chart cards
 - Many-to-many
@@ -26,7 +27,3 @@ list is done.
 - Per-resource permissions
 - Translations
 - Generators
-
-## Before a release
-
-- Delete uploads whose form was never saved

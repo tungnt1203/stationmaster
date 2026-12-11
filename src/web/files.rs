@@ -131,33 +131,14 @@ pub(super) async fn discard(
             if kept || !resource.is_upload(&field.key, path) || !done.insert(path) {
                 continue;
             }
-            if let Err(error) = delete_unused(state, resource, &field.key, path).await {
+            if let Err(error) = resource
+                .delete_if_unused(&state.ctx, &field.key, path)
+                .await
+            {
                 tracing::warn!(target: "loco_rs::stationmaster", %error, path, "couldn't delete an unused file");
             }
         }
     }
-}
-
-async fn delete_unused(
-    state: &StationState,
-    resource: &Resource,
-    field: &str,
-    path: &str,
-) -> Result<(), String> {
-    let holders = resource
-        .repo
-        .count_where(&state.ctx.db, field, path.into())
-        .await
-        .map_err(|e| e.to_string())?;
-    if holders > 0 {
-        return Ok(());
-    }
-    state
-        .ctx
-        .storage
-        .delete(StoragePath::new(path))
-        .await
-        .map_err(|e| e.to_string())
 }
 
 fn percent_encode(text: &str) -> String {

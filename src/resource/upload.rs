@@ -1,5 +1,9 @@
 //! File fields. The column holds the file's path in the app's storage.
 
+use std::{path::Path, time::SystemTime};
+
+use loco_rs::app::AppContext;
+
 use super::{Field, Kind, Resource};
 
 impl Field {
@@ -30,6 +34,62 @@ impl Resource {
                     && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
                     && safe_name(name) == name
             })
+    }
+}
+
+impl Resource {
+    /// Delete the file at `path` unless a row holds it in `field`. Says
+    /// whether it did.
+    pub(crate) async fn delete_if_unused(
+        &self,
+        ctx: &AppContext,
+        field: &str,
+        path: &str,
+    ) -> Result<bool, String> {
+        let holders = self
+            .repo
+            .count_where(&ctx.db, field, path.into())
+            .await
+            .map_err(|e| e.to_string())?;
+        if holders > 0 {
+            return Ok(false);
+        }
+        ctx.storage
+            .delete(Path::new(path))
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok(true)
+    }
+
+    /// Delete uploads for `field` that no row holds and that were stored
+    /// before `cutoff`. Returns how many went.
+    pub(crate) async fn sweep_uploads(
+        &self,
+        ctx: &AppContext,
+        field: &str,
+        cutoff: SystemTime,
+    ) -> Result<usize, String> {
+        let folder = self.upload_folder(field);
+        let entries = ctx
+            .storage
+            .list(Path::new(&folder), true)
+            .await
+            .map_err(|e| e.to_string())?;
+        let mut deleted = 0;
+        for entry in entries {
+            // A file of unknown age might be seconds old, so it stays.
+            let old = entry
+                .last_modified
+                .is_some_and(|at| SystemTime::from(at) <= cutoff);
+            if !entry.is_dir
+                && old
+                && self.is_upload(field, &entry.path)
+                && self.delete_if_unused(ctx, field, &entry.path).await?
+            {
+                deleted += 1;
+            }
+        }
+        Ok(deleted)
     }
 }
 

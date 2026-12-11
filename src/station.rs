@@ -4,6 +4,7 @@ use std::{
     path::Path,
     pin::Pin,
     sync::Arc,
+    time::{Duration, SystemTime},
 };
 
 use loco_rs::{app::AppContext, Error, Result};
@@ -96,6 +97,41 @@ impl Station {
     {
         self.authorize = Box::new(move |ctx, pid| Box::pin(check(ctx, pid)));
         self
+    }
+
+    /// Delete uploaded files that no record holds, such as those picked in a
+    /// form that was never saved. Only files older than `older_than` go, so
+    /// one waiting in an open form is safe. Returns how many were deleted.
+    ///
+    /// Run it from a task or a scheduled job. Storage must not be shared with
+    /// another database, whose records this one can't see.
+    ///
+    /// ```ignore
+    /// let day = Duration::from_secs(24 * 60 * 60);
+    /// station().delete_unused_uploads(&ctx, day).await?;
+    /// ```
+    pub async fn delete_unused_uploads(
+        &self,
+        ctx: &AppContext,
+        older_than: Duration,
+    ) -> Result<usize> {
+        let Some(cutoff) = SystemTime::now().checked_sub(older_than) else {
+            return Ok(0);
+        };
+        let mut swept = HashSet::new();
+        let mut deleted = 0;
+        for resource in &self.resources {
+            for field in resource.fields.iter().filter(|f| f.kind == Kind::File) {
+                // Resources on one table share the folder.
+                if swept.insert((resource.repo.table(), &field.key)) {
+                    deleted += resource
+                        .sweep_uploads(ctx, &field.key, cutoff)
+                        .await
+                        .map_err(Error::Message)?;
+                }
+            }
+        }
+        Ok(deleted)
     }
 
     /// Add the panel's routes under `/admin`.

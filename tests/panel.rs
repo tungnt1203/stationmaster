@@ -1990,3 +1990,61 @@ async fn refuses_to_export_only_part_of_a_list() {
     let (status, body) = page(&app, &format!("{CATEGORIES}/export")).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
 }
+
+fn documents_station() -> Station {
+    Station::new("Test").resource(
+        Resource::new::<documents::Entity, documents::ActiveModel>("documents", "Docs")
+            .field(Field::text("name"))
+            .field(Field::file("attachment")),
+    )
+}
+
+/// Upload two files, save one in a record, and sweep.
+async fn sweeps_only_what_no_record_holds(app: App, ctx: AppContext) {
+    let (saved, abandoned) = (app.upload("a", b"a").await, app.upload("b", b"b").await);
+    app.post(DOCUMENTS, json!({ "name": "A", "attachment": saved }))
+        .await;
+    let other = "imports/report.pdf";
+    ctx.storage
+        .upload(std::path::Path::new(other), &"kept".into())
+        .await
+        .unwrap();
+    let station = documents_station();
+
+    // Too fresh: its form may still be open.
+    let hour = std::time::Duration::from_secs(3600);
+    assert_eq!(station.delete_unused_uploads(&ctx, hour).await.unwrap(), 0);
+    assert!(in_storage(&ctx, &abandoned).await);
+
+    let now = std::time::Duration::ZERO;
+    assert_eq!(station.delete_unused_uploads(&ctx, now).await.unwrap(), 1);
+    assert!(!in_storage(&ctx, &abandoned).await);
+    assert!(in_storage(&ctx, &saved).await);
+    assert!(in_storage(&ctx, other).await);
+}
+
+#[tokio::test]
+async fn abandoned_uploads_can_be_swept() {
+    let (app, ctx) = documents_with_storage().await;
+    sweeps_only_what_no_record_holds(app, ctx).await;
+}
+
+#[tokio::test]
+async fn abandoned_uploads_can_be_swept_from_disk() {
+    let dir = std::env::temp_dir().join(format!("stationmaster-sweep-{}", std::process::id()));
+    let mut ctx = context().await;
+    ctx.storage = loco_rs::storage::Storage::single(
+        loco_rs::storage::drivers::local::new_with_prefix(&dir).unwrap(),
+    )
+    .into();
+    ctx.db
+        .execute(&Schema::new(DbBackend::Sqlite).create_table_from_entity(documents::Entity))
+        .await
+        .unwrap();
+    let router = documents_station()
+        .authorize(|_, _| async { true })
+        .mount(Router::new(), &ctx)
+        .unwrap();
+    sweeps_only_what_no_record_holds(App { router }, ctx).await;
+    std::fs::remove_dir_all(dir).unwrap();
+}

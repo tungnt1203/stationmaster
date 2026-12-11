@@ -160,8 +160,43 @@ it rather than opening it in the browser.
 
 When a record is deleted, or its file replaced or removed, the panel deletes
 the old file, unless another record still holds it. It only deletes files it
-uploaded itself. A file stays in storage if its form is never saved, or if the
-record is changed outside the panel's create, edit and delete.
+uploaded itself.
+
+A file is left behind if its form is never saved, or if the record is changed
+outside the panel's create, edit and delete. Clear those out with a task:
+
+```rust
+// src/tasks/clean_uploads.rs
+use std::time::Duration;
+
+use loco_rs::{prelude::*, task::Vars};
+
+pub struct CleanUploads;
+
+#[async_trait]
+impl Task for CleanUploads {
+    fn task(&self) -> TaskInfo {
+        TaskInfo {
+            name: "clean_uploads".to_string(),
+            detail: "Delete uploads no record holds".to_string(),
+        }
+    }
+
+    async fn run(&self, ctx: &AppContext, _vars: &Vars) -> Result<()> {
+        // Newer files may belong to a form that's still open.
+        let day = Duration::from_secs(24 * 60 * 60);
+        let deleted = crate::admin::station().delete_unused_uploads(ctx, day).await?;
+        println!("Deleted {deleted} files");
+        Ok(())
+    }
+}
+```
+
+Add `pub mod clean_uploads;` to `src/tasks/mod.rs` and
+`tasks.register(tasks::clean_uploads::CleanUploads);` to `register_tasks` in
+`src/app.rs`, then run `cargo loco task clean_uploads`, by hand or on a
+schedule. Don't share the storage with another database: its files would look
+unused.
 
 ## Panels and tabs
 
