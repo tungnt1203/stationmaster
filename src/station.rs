@@ -8,7 +8,7 @@ use std::{
 
 use loco_rs::{app::AppContext, Error, Result};
 
-use crate::{i18n, resource::relations, web, Kind, Resource};
+use crate::{i18n, resource::relations, web, Card, Kind, Resource};
 
 type Authorize =
     Box<dyn Fn(AppContext, String) -> Pin<Box<dyn Future<Output = bool> + Send>> + Send + Sync>;
@@ -19,6 +19,7 @@ pub struct Station {
     pub(crate) locales: Vec<String>,
     pub(crate) translations: HashMap<String, Arc<i18n::Messages>>,
     pub(crate) resources: Vec<Resource>,
+    pub(crate) cards: Vec<Card>,
     pub(crate) authorize: Authorize,
 }
 
@@ -29,6 +30,7 @@ impl Station {
             locales: vec!["en".to_string()],
             translations: HashMap::new(),
             resources: Vec::new(),
+            cards: Vec::new(),
             authorize: Box::new(|_, _| Box::pin(async { false })),
         }
     }
@@ -62,6 +64,13 @@ impl Station {
         self
     }
 
+    /// Add a card to the dashboard, which becomes the panel's front page.
+    #[must_use]
+    pub fn card(mut self, card: Card) -> Self {
+        self.cards.push(card);
+        self
+    }
+
     /// Decide who may use the panel, given the signed-in user's `pid`.
     #[must_use]
     pub fn authorize<F, Fut>(mut self, check: F) -> Self
@@ -80,8 +89,8 @@ impl Station {
     /// field is sortable or searchable, a password is sortable or searchable,
     /// a JSON field is searchable, a `belongs_to` field names a resource that
     /// isn't registered, a `has_many` has no matching `belongs_to`, two
-    /// actions or two scopes share a key, an action asks for a `belongs_to` or
-    /// computed field, or the title isn't a column that may be shown.
+    /// actions, scopes or cards share a key, an action asks for a `belongs_to`
+    /// or computed field, or the title isn't a column that may be shown.
     pub fn mount(mut self, router: axum::Router, ctx: &AppContext) -> Result<axum::Router> {
         self.check_declarations()?;
         for locale in &self.locales {
@@ -93,6 +102,13 @@ impl Station {
 
     /// Catch typos at boot rather than on first use.
     fn check_declarations(&self) -> Result<()> {
+        let mut cards = HashSet::new();
+        if let Some(card) = self.cards.iter().find(|c| !cards.insert(&c.key)) {
+            return Err(Error::Message(format!(
+                "admin card `{}` is added twice",
+                card.key
+            )));
+        }
         let mut names = HashSet::new();
         for resource in &self.resources {
             if !names.insert(&resource.name) {

@@ -114,6 +114,34 @@ Pages call a record `Products #12` unless you name a column for it:
 products::resource().title("name")
 ```
 
+## Menu
+
+Group resources under headings and give them an emoji:
+
+```rust
+products::resource().group("Shop").icon("📦")
+```
+
+## Dashboard
+
+Add cards and the panel opens on a dashboard. A card runs your own query:
+
+```rust
+use stationmaster::Card;
+
+Station::new("My App")
+    .card(Card::value("users", "Users", |ctx| async move {
+        users::Entity::find().count(&ctx.db).await.map_err(|e| e.to_string())
+    }))
+    .card(Card::bars("by_status", "Products by status", |ctx| async move {
+        Ok(vec![("Draft".into(), 3.0), ("Published".into(), 12.0)])
+    }))
+```
+
+Everyone let into the panel sees every card. Limit one with
+`.authorize(|ctx, user_pid| async move { ... })`. Translate headings under
+`groups.Shop` and card titles under `cards.users`.
+
 ## Filters
 
 Mark a `select`, `boolean` or `belongs_to` field and the list gets a dropdown
@@ -258,7 +286,7 @@ fall back to English.
 
 ## Not yet
 
-File uploads, dashboards.
+File uploads, many-to-many.
 
 ## Tests
 

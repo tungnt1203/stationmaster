@@ -80,6 +80,8 @@ pub(super) async fn meta(admin: Admin, State(state): State<StationState>) -> Jso
         resources.push(json!({
             "name": r.name,
             "label": messages.resource_label(r),
+            "group": r.group.as_deref().map(|g| messages.group_label(g)),
+            "icon": r.icon,
             "fields": fields,
             "has_many": has_many,
             "actions": actions,
@@ -91,5 +93,16 @@ pub(super) async fn meta(admin: Admin, State(state): State<StationState>) -> Jso
             },
         }));
     }
-    Json(json!({ "title": state.station.title, "resources": resources }))
+    let mut dashboard = false;
+    for card in &state.station.cards {
+        if card.visible_to(&state.ctx, &admin.pid).await {
+            dashboard = true;
+            break;
+        }
+    }
+    Json(json!({
+        "title": state.station.title,
+        "resources": resources,
+        "dashboard": dashboard,
+    }))
 }

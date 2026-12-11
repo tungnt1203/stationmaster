@@ -61,6 +61,16 @@ impl Messages {
         self.get_or(&key, &resource.label)
     }
 
+    /// `groups.{group}`, else the name written in code.
+    pub fn group_label(&self, group: &str) -> String {
+        self.get_or(&format!("groups.{group}"), group)
+    }
+
+    /// `cards.{key}`, else the label written in code.
+    pub fn card_label(&self, key: &str, label: &str) -> String {
+        self.get_or(&format!("cards.{key}"), label)
+    }
+
     /// `resources.{resource}.fields.{field}`, else the label written in code.
     pub fn field_label(&self, resource: &Resource, field: &Field) -> String {
         let key = format!("resources.{}.fields.{}", resource.name, field.key);
