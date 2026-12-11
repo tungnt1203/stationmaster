@@ -45,7 +45,6 @@ export default function App() {
 
   const onError = (e: unknown) => {
     if (e instanceof ApiError && e.status === 401) logout(t('login.expired'));
-    else if (e instanceof ApiError && e.status === 403) logout(e.message);
     else setError((e as Error).message);
   };
 
@@ -53,7 +52,12 @@ export default function App() {
     if (!loggedIn) return;
     request<Meta>('/admin/api/meta')
       .then(setMeta)
-      .catch(onError);
+      .catch((e) => {
+        // Not allowed into the panel at all. Elsewhere a 403 is about one
+        // action, and the user stays signed in.
+        if (e instanceof ApiError && e.status === 403) logout(e.message);
+        else onError(e);
+      });
   }, [loggedIn]);
 
   if (!ready) return <p className="p-6 text-slate-500">{error}</p>;

@@ -22,8 +22,10 @@ export function Value({ field, row }: { field: Field; row: Row }) {
         </span>
       );
     case 'belongs_to':
+      // No target: the user may not see what this points to.
+      if (!field.target) return <>#{String(value)}</>;
       return (
-        <a href={`#/${field.target?.resource}/${value}`} className="text-indigo-600 hover:underline">
+        <a href={`#/${field.target.resource}/${value}`} className="text-indigo-600 hover:underline">
           {row._labels?.[field.key] ?? `#${value}`}
         </a>
       );

@@ -45,5 +45,7 @@ errors:
   in_use: "Không thể xoá: đang được dùng bởi %{count} mục trong \"%{resource}\""
   unauthorized: Bạn chưa đăng nhập
   forbidden: Tài khoản này không có quyền quản trị
+  not_allowed: Bạn không có quyền thực hiện thao tác này
+  in_use_hidden: "Không thể xoá: đang được dùng ở nơi khác"
   database: Lỗi cơ sở dữ liệu
   not_found: Không tìm thấy

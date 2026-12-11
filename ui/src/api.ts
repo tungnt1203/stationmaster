@@ -17,7 +17,14 @@ export type Field = {
 };
 
 export type HasMany = { resource: string; key: string };
-export type Resource = { name: string; label: string; fields: Field[]; has_many: HasMany[] };
+export type Resource = {
+  name: string;
+  label: string;
+  fields: Field[];
+  has_many: HasMany[];
+  /** What the signed-in user may do besides reading. */
+  can: { create: boolean; update: boolean; delete: boolean };
+};
 export type Meta = { title: string; resources: Resource[] };
 export type Row = { id: number; _labels?: Record<string, string> } & Record<string, unknown>;
 export type Choice = { id: number; label: string };

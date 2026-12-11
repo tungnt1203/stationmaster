@@ -29,8 +29,10 @@ export default function Show({ resource, resources, id, onError }: Props) {
         <h1 className="text-2xl font-semibold">{resource.label} #{id}</h1>
         <div className="flex gap-2">
           <a href={base} className="btn">{t('actions.back')}</a>
-          <button type="button" className="btn-danger" onClick={remove}>{t('actions.delete')}</button>
-          <a href={`${base}/${id}/edit`} className="btn-primary">{t('actions.edit')}</a>
+          {resource.can.delete && (
+            <button type="button" className="btn-danger" onClick={remove}>{t('actions.delete')}</button>
+          )}
+          {resource.can.update && <a href={`${base}/${id}/edit`} className="btn-primary">{t('actions.edit')}</a>}
         </div>
       </div>
       {row && (

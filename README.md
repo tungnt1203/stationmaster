@@ -99,6 +99,24 @@ Field::select("status", &[("draft", "Draft")]).filterable()
 Filters combine with each other and with search. In the API they're `f.`
 parameters: `?f.status=draft&f.category_id=3`.
 
+## Permissions
+
+`Station::authorize` decides who gets into the panel. To limit what they can do
+with one resource, give it a rule:
+
+```rust
+use stationmaster::Action;
+
+// Everyone may look, only owners may change things.
+products::resource().authorize(|ctx, user_pid, action| async move {
+    action == Action::Read || is_owner(&ctx, &user_pid).await
+})
+```
+
+The actions are `Read`, `Create`, `Update` and `Delete`. A resource without a
+rule allows all of them. Without `Read`, a resource is invisible: it leaves the
+menu, other resources stop showing its names, and writing to it is refused too.
+
 ## Languages
 
 English by default. `en` and `vi` are built in.
@@ -134,8 +152,7 @@ fall back to English.
 
 ## Not yet
 
-Computed fields, custom actions, file uploads, dashboards,
-per-resource permissions.
+Computed fields, custom actions, file uploads, dashboards.
 
 ## Tests
 
