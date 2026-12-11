@@ -30,6 +30,7 @@ list is done.
 - File uploads, with image previews
 - Per-resource permissions
 - Limit which rows each user sees
+- Search as you type in `belongs_to` and many-to-many
 - Translations
 - Generators
 
@@ -37,12 +38,11 @@ list is done.
 
 In order. The reasons are in [docs/avo-comparison.md](docs/avo-comparison.md).
 
-1. Search as you type in `belongs_to` and many-to-many
-2. "New" on a `has_many` list, with the parent filled in
-3. Hooks before and after saving, knowing the signed-in user
-4. Hide or lock fields per user
-5. Default sort and page size
-6. UUID primary keys
-7. Your own pages
-8. Search across resources
-9. More field types
+1. "New" on a `has_many` list, with the parent filled in
+2. Hooks before and after saving, knowing the signed-in user
+3. Hide or lock fields per user
+4. Default sort and page size
+5. UUID primary keys
+6. Your own pages
+7. Search across resources
+8. More field types

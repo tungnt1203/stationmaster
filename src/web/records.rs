@@ -8,12 +8,16 @@ use axum::{
     Json,
 };
 use sea_orm::TransactionTrait;
+use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
 use super::{auth::Admin, error::Error, files, history, locale::Lang, StationState};
 use crate::{
     repo::Written,
-    resource::{relations, Link, Write},
+    resource::{
+        relations::{self, Wanted},
+        Link, Write,
+    },
     Action, Resource, Rows,
 };
 
@@ -339,11 +343,21 @@ pub(super) async fn remove(
     }
 }
 
-/// The choices for a `belongs_to` field's dropdown.
+#[derive(Deserialize)]
+pub(super) struct Asked {
+    /// Text typed to narrow the choices.
+    #[serde(default)]
+    q: String,
+    /// Or the ids to name, separated by commas.
+    ids: Option<String>,
+}
+
+/// The records a `belongs_to` or many-to-many field can point to.
 pub(super) async fn options(
     admin: Admin,
     State(state): State<StationState>,
     Path((name, field)): Path<(String, String)>,
+    Query(asked): Query<Asked>,
 ) -> Result<Json<Vec<Value>>, Error> {
     let owner = admin.resource(&state, &name, Action::Read).await?;
     let target = owner
@@ -364,6 +378,15 @@ pub(super) async fn options(
         return Ok(Json(Vec::new()));
     };
     let all = &state.station.resources;
-    let choices = relations::choices(&state.ctx.db, all, target, reach).await?;
+    let wanted = match asked.ids {
+        Some(ids) => Wanted::These(
+            ids.split(',')
+                .filter_map(|id| id.parse().ok())
+                .take(relations::MAX_NAMED)
+                .collect(),
+        ),
+        None => Wanted::Matching(asked.q.trim().to_string()),
+    };
+    let choices = relations::choices(&state.ctx.db, all, target, reach, wanted).await?;
     Ok(Json(choices))
 }

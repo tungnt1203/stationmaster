@@ -2948,3 +2948,88 @@ async fn a_file_on_a_row_out_of_reach_cannot_be_downloaded() {
     let (status, _) = app.as_user("eve", "GET", &url, None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+/// What the `category_id` dropdown offers for a query string, by name.
+async fn offered(app: &App, user: &str, query: &str) -> Vec<String> {
+    let url = format!("{PRODUCTS}/options/category_id{query}");
+    let (status, choices) = app.as_user(user, "GET", &url, None).await;
+    assert_eq!(status, StatusCode::OK, "{choices}");
+    choices
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["label"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[tokio::test]
+async fn a_dropdown_with_many_records_can_be_searched() {
+    let app = App::new().await;
+    let oldest = category(&app, "Antique 100%").await;
+    for n in 1..=60 {
+        category(&app, &format!("Item {n}")).await;
+    }
+
+    // The newest fifty, so the oldest is only reached by searching.
+    let first = offered(&app, "admin", "").await;
+    assert_eq!(first.len(), 50);
+    assert_eq!(first[0], "Item 60");
+    assert_eq!(offered(&app, "admin", "?q=antique").await, ["Antique 100%"]);
+    // `%` means itself, not "anything".
+    assert_eq!(offered(&app, "admin", "?q=100%25").await, ["Antique 100%"]);
+    assert_eq!(offered(&app, "admin", "?q=Item%205%25").await.len(), 0);
+    // By id, as `#1` or `1`.
+    assert!(offered(&app, "admin", &format!("?q=%23{oldest}"))
+        .await
+        .contains(&"Antique 100%".to_string()));
+    assert_eq!(offered(&app, "admin", "?q=nothing").await.len(), 0);
+
+    // Naming what's already chosen.
+    let named = offered(&app, "admin", &format!("?ids={oldest},3,junk,9999")).await;
+    assert_eq!(named, ["Item 2", "Antique 100%"]);
+}
+
+#[tokio::test]
+async fn searching_a_dropdown_stays_within_reach() {
+    let (app, _) = limited_app().await;
+    let apples = app
+        .boss_creates(CATEGORIES, json!({ "name": "Apples" }))
+        .await;
+    let bananas = app
+        .boss_creates(CATEGORIES, json!({ "name": "Bananas" }))
+        .await;
+
+    assert_eq!(offered(&app, "boss", "?q=an").await, ["Bananas"]);
+    for query in [
+        "?q=an".to_string(),
+        format!("?q={bananas}"),
+        format!("?ids={bananas}"),
+    ] {
+        assert_eq!(offered(&app, "ann", &query).await.len(), 0, "{query}");
+    }
+    assert_eq!(
+        offered(&app, "ann", &format!("?ids={apples},{bananas}")).await,
+        ["Apples"]
+    );
+}
+
+#[tokio::test]
+async fn search_ignores_case_and_reads_numbers_as_text() {
+    let ctx = context().await;
+    let resource = Resource::new::<products::Entity, products::ActiveModel>("products", "Products")
+        .field(Field::text("name").searchable())
+        .field(Field::number("price").searchable())
+        .field(Field::select("status", &[("draft", "Draft")]));
+    let router = Station::new("Test")
+        .resource(resource)
+        .authorize(|_, _| async { true })
+        .mount(Router::new(), &ctx)
+        .unwrap();
+    let app = App { router };
+    app.product("Mouse", 4250).await;
+    app.product("Desk", 10).await;
+    for query in ["mouse", "MOUSE", "425"] {
+        let (_, list) = app.get(&format!("{PRODUCTS}?q={query}")).await;
+        assert_eq!(names(&list), ["Mouse"], "{query}");
+    }
+}
