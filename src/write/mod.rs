@@ -42,6 +42,8 @@ pub(crate) enum Failure {
     Invalid(Map<String, Value>),
     /// Saving would put the record outside the rows the user may reach.
     OutsideRows,
+    /// The record was changed after the user last saw it.
+    Stale,
     /// The database already has such a record, and doesn't say which field.
     Duplicate,
     /// A `before_` hook said no, with this message.

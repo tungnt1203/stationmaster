@@ -50,6 +50,12 @@ form:
   uploading: Uploading…
   remove_file: Remove
   edit_record: "Edit: %{title}"
+conflict:
+  title: Someone else changed this record while you were editing it
+  changed: "They changed: %{fields}"
+  field: Changed by someone else
+  reload: Load their version
+  overwrite: Save mine over it
 history:
   title: History
   empty: No changes recorded yet.
@@ -89,6 +95,7 @@ errors:
   too_big: "%{field} must be %{max} or less"
   taken: "%{field} is already taken"
   duplicate: "Not saved: a record like this already exists"
+  stale: "Not saved: someone else changed this record while you were editing it"
   missing_reference: "%{field} doesn't exist"
   in_use: "Can't delete: used by %{count} items in \"%{resource}\""
   unauthorized: You're not signed in

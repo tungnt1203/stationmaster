@@ -50,6 +50,12 @@ form:
   uploading: Đang tải lên…
   remove_file: Gỡ file
   edit_record: "Sửa %{title}"
+conflict:
+  title: Người khác đã sửa bản ghi này trong lúc bạn đang sửa
+  changed: "Họ đã đổi: %{fields}"
+  field: Người khác vừa đổi ô này
+  reload: Tải bản của họ
+  overwrite: Ghi đè bằng bản của tôi
 history:
   title: Lịch sử
   empty: Chưa ghi nhận thay đổi nào.
@@ -89,6 +95,7 @@ errors:
   too_big: "%{field} không được lớn hơn %{max}"
   taken: "%{field} đã được dùng"
   duplicate: "Không lưu được: đã có bản ghi giống thế này"
+  stale: "Chưa lưu: người khác đã sửa bản ghi này trong lúc bạn đang sửa"
   missing_reference: "%{field} không tồn tại"
   in_use: "Không thể xoá: đang được dùng bởi %{count} mục trong \"%{resource}\""
   unauthorized: Bạn chưa đăng nhập

@@ -6,6 +6,7 @@ mod support;
 
 mod access;
 mod actions;
+mod conflicts;
 mod export;
 mod field_rules;
 mod fields;

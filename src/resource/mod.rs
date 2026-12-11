@@ -6,6 +6,7 @@ mod custom_action;
 mod field;
 mod hooks;
 mod list;
+mod lock;
 pub(crate) mod relations;
 mod section;
 
@@ -52,6 +53,8 @@ pub struct Resource {
     /// Set by [`Resource::default_sort`]: a column, and whether it descends.
     pub(crate) sort: Option<(String, bool)>,
     per_page: Option<u64>,
+    /// Set by [`Resource::lock_version`]: the column that tells versions apart.
+    pub(crate) lock: Option<String>,
     /// `None` allows everything.
     rule: Option<access::Rule>,
     /// Set by [`Resource::rows`]; `None` means every row.
@@ -96,6 +99,7 @@ impl Resource {
             exportable: false,
             sort: None,
             per_page: None,
+            lock: None,
             rule: None,
             row_rule: None,
             before_save: None,
